@@ -7,7 +7,6 @@ import type {
   DownloadDetail,
   DownloadItemDetail,
   DownloadPage,
-  DownloadPlan,
   ImportDetail,
   ImportErrorPage,
   ImportPage,
@@ -157,11 +156,6 @@ export const api = {
     file_type?: string;
   }) => request<RecordStatusCounts>(`/api/records/status-counts${params(query)}`),
   record: (idOrKey: string) => request<RecordDetail>(`/api/records/${encodeURIComponent(idOrKey)}`),
-  downloadPlan: (idOrKey: string, body: { link_ids: number[]; output?: string | null }) =>
-    request<DownloadPlan>(`/api/records/${encodeURIComponent(idOrKey)}/download-plan`, {
-      method: 'POST',
-      body: JSON.stringify(body),
-    }),
   createDownload: (body: { record_id_or_key: string; link_ids: number[]; output?: string | null }) =>
     request<JobCreateResponse>('/api/downloads', {
       method: 'POST',

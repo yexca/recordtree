@@ -348,20 +348,6 @@ export interface RecordDetail {
   inactive_link_count: number;
 }
 
-export interface DownloadPlan {
-  record_group_id: number;
-  output_dir: string;
-  actor: string;
-  title: string;
-  selected_links: LinkSummary[];
-  selected_bytes: number;
-  margin_bytes: number;
-  required_bytes: number;
-  free_bytes_before: number | null;
-  include_par2: boolean;
-  type_filter: string[] | null;
-}
-
 export interface DoctorResult {
   checks: DoctorCheck[];
   ok: boolean;

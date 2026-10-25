@@ -372,6 +372,11 @@ body {
   padding: 28px 32px 48px;
 }
 
+/* Wide pages, such as an actor's records next to the record drawer, use the full window width. */
+.rt-content:has(.rt-page-wide) {
+  max-width: none;
+}
+
 @media (max-width: 62em) {
   .rt-sidebar {
     transform: translateX(-100%);
@@ -1348,26 +1353,6 @@ body {
   .rt-sticky {
     position: static;
   }
-}
-
-.rt-space {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.rt-space-bar {
-  position: relative;
-  height: 8px;
-  overflow: hidden;
-  border-radius: 4px;
-  background: var(--rt-border);
-}
-
-.rt-space-bar > span {
-  position: absolute;
-  inset: 0 auto 0 0;
-  border-radius: 4px;
 }
 
 /* ---------- Logs ---------- */

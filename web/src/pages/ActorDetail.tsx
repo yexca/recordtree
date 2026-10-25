@@ -124,7 +124,7 @@ export default function ActorDetail({
 
   const name = actor?.name || '(unnamed)';
   return (
-    <Page className="rt-page-fill">
+    <Page className="rt-page-fill rt-page-wide">
       <PageHeader
         onBack={onBack}
         backLabel="All actors"
