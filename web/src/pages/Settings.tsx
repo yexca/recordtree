@@ -56,6 +56,7 @@ function normalizeTemplate(value: string) {
 }
 
 interface DownloadForm {
+  maxConcurrentDownloads: number | string;
   folderTemplate: string;
   minimumFreeSpaceGb: number | string;
   safetyMarginPercent: number | string;
@@ -64,6 +65,7 @@ interface DownloadForm {
 
 function formFromSettings(payload: SettingsPayload): DownloadForm {
   return {
+    maxConcurrentDownloads: payload.download.max_concurrent_downloads,
     folderTemplate: payload.download.folder_template,
     minimumFreeSpaceGb: payload.download.minimum_free_space_mb / 1024,
     safetyMarginPercent: payload.download.safety_margin_percent,
@@ -123,6 +125,7 @@ function DownloadSettings() {
     if (!settings || !form) return false;
     const saved = formFromSettings(settings);
     return (
+      Number(saved.maxConcurrentDownloads) !== Number(form.maxConcurrentDownloads) ||
       saved.folderTemplate !== form.folderTemplate ||
       Number(saved.minimumFreeSpaceGb) !== Number(form.minimumFreeSpaceGb) ||
       Number(saved.safetyMarginPercent) !== Number(form.safetyMarginPercent) ||
@@ -145,9 +148,14 @@ function DownloadSettings() {
     setSaving(true);
     setError(null);
     try {
+      const concurrency = Number(form.maxConcurrentDownloads);
+      if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 8) {
+        throw new Error('Concurrent downloads must be an integer from 1 to 8.');
+      }
       apply(
         await api.updateSettings({
           download: {
+            max_concurrent_downloads: concurrency,
             folder_template: form.folderTemplate,
             safety_margin_percent: Number(form.safetyMarginPercent) || 0,
             minimum_free_space_mb: Math.round((Number(form.minimumFreeSpaceGb) || 0) * 1024),
@@ -226,6 +234,25 @@ function DownloadSettings() {
               <TemplatePreview root={settings?.paths.downloads ?? ''} template={form.folderTemplate} />
             </div>
           </Stack>
+        </Panel>
+
+        <Panel title="Download queue" description="Changes apply as soon as settings are saved.">
+          <NumberInput
+            label="Concurrent download jobs"
+            description="Run 1–8 jobs at once (default: 2). Extra jobs wait in the queue."
+            min={1}
+            max={8}
+            allowDecimal={false}
+            allowNegative={false}
+            required
+            value={form.maxConcurrentDownloads}
+            onChange={(value) => update('maxConcurrentDownloads', value)}
+            maw={420}
+          />
+          <Text size="xs" c="dimmed" mt="sm">
+            Lowering the limit lets running jobs finish. Each job downloads its links in order;
+            an actor batch counts as one job. Imports use a separate queue.
+          </Text>
         </Panel>
 
         <Panel title="Disk space" description="Checked before every download starts.">

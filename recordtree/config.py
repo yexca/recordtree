@@ -11,6 +11,8 @@ DEFAULT_CONFIG_PATH = Path("config/config.toml")
 DEFAULT_DATABASE_PATH = "config/recordtree.sqlite3"
 DEFAULT_LOGS_PATH = "config/logs"
 DEFAULT_CACHE_PATH = "cache"
+DEFAULT_MAX_CONCURRENT_DOWNLOADS = 2
+MAX_CONCURRENT_DOWNLOADS = 8
 
 
 @dataclass(frozen=True)
@@ -22,6 +24,7 @@ class AppConfig:
     safety_margin_percent: int
     safety_margin_min_mb: int
     include_par2_by_default: bool
+    max_concurrent_downloads: int
     folder_template: str
     mega_get: str
     mega_whoami: str
@@ -38,6 +41,7 @@ def default_config() -> dict[str, object]:
             "cache": DEFAULT_CACHE_PATH,
         },
         "download": {
+            "max_concurrent_downloads": DEFAULT_MAX_CONCURRENT_DOWNLOADS,
             "safety_margin_percent": 5,
             "safety_margin_min_mb": 10240,
             "include_par2_by_default": False,
@@ -90,6 +94,9 @@ def load_config(path: Path | None = None) -> AppConfig:
         downloads_dir=resolve_path(base_dir, downloads),
         logs_dir=resolve_path(base_dir, logs),
         cache_dir=resolve_path(base_dir, cache),
+        max_concurrent_downloads=validate_max_concurrent_downloads(
+            download.get("max_concurrent_downloads", DEFAULT_MAX_CONCURRENT_DOWNLOADS)
+        ),
         safety_margin_percent=_int_value(
             download,
             "safety_margin_percent",
@@ -130,6 +137,7 @@ logs = "{DEFAULT_LOGS_PATH}"
 cache = "{DEFAULT_CACHE_PATH}"
 
 [download]
+max_concurrent_downloads = {DEFAULT_MAX_CONCURRENT_DOWNLOADS}
 safety_margin_percent = 5
 safety_margin_min_mb = 10240
 include_par2_by_default = false
@@ -171,6 +179,12 @@ def _int_value(section: dict[str, object], key: str, default: object) -> int:
     return value
 
 
+def validate_max_concurrent_downloads(value: object) -> int:
+    if not isinstance(value, int) or isinstance(value, bool) or not 1 <= value <= MAX_CONCURRENT_DOWNLOADS:
+        raise ConfigError(f"Config value max_concurrent_downloads must be an integer from 1 to {MAX_CONCURRENT_DOWNLOADS}.")
+    return value
+
+
 def _bool_value(section: dict[str, object], key: str, default: object) -> bool:
     value = section.get(key, default)
     if not isinstance(value, bool):
@@ -186,6 +200,7 @@ logs = "{_toml_string(_display_path(config.logs_dir))}"
 cache = "{_toml_string(_display_path(config.cache_dir))}"
 
 [download]
+max_concurrent_downloads = {config.max_concurrent_downloads}
 safety_margin_percent = {config.safety_margin_percent}
 safety_margin_min_mb = {config.safety_margin_min_mb}
 include_par2_by_default = {_toml_bool(config.include_par2_by_default)}

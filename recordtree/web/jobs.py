@@ -4,6 +4,7 @@ import json
 import threading
 import time
 import uuid
+from collections import deque
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -12,6 +13,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from recordtree.app import RecordTreeApp
+from recordtree.config import DEFAULT_MAX_CONCURRENT_DOWNLOADS, MAX_CONCURRENT_DOWNLOADS, validate_max_concurrent_downloads
 from recordtree.models import ImportProgress
 
 from .serializers import to_json_safe
@@ -57,11 +59,46 @@ class Job:
 
 
 class JobManager:
-    def __init__(self, max_workers: int = 2) -> None:
-        self._executor = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="recordtree-job")
+    def __init__(self, max_concurrent_downloads: int = DEFAULT_MAX_CONCURRENT_DOWNLOADS) -> None:
+        self._max_concurrent_downloads = validate_max_concurrent_downloads(max_concurrent_downloads)
+        self._executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="recordtree-import")
+        self._download_executor = ThreadPoolExecutor(max_workers=MAX_CONCURRENT_DOWNLOADS, thread_name_prefix="recordtree-download")
+        self._pending_downloads: deque[object] = deque()
+        self._running_downloads = 0
         self._jobs: dict[str, Job] = {}
         self._lock = threading.RLock()
         self._condition = threading.Condition(self._lock)
+
+    def set_download_concurrency(self, value: int) -> None:
+        limit = validate_max_concurrent_downloads(value)
+        with self._condition:
+            self._max_concurrent_downloads = limit
+            self._condition.notify_all()
+
+    def shutdown(self) -> None:
+        self._download_executor.shutdown(wait=True)
+        self._executor.shutdown(wait=True)
+
+    def _queue_download(self, task: Callable[[], None]) -> None:
+        token = object()
+        with self._condition:
+            self._pending_downloads.append(token)
+            self._download_executor.submit(self._run_queued_download, token, task)
+
+    def _run_queued_download(self, token: object, task: Callable[[], None]) -> None:
+        with self._condition:
+            self._condition.wait_for(
+                lambda: self._pending_downloads[0] is token and self._running_downloads < self._max_concurrent_downloads
+            )
+            self._pending_downloads.popleft()
+            self._running_downloads += 1
+            self._condition.notify_all()
+        try:
+            task()
+        finally:
+            with self._condition:
+                self._running_downloads -= 1
+                self._condition.notify_all()
 
     def start_import(self, source_path: Path, app_factory: Callable[[], RecordTreeApp] = RecordTreeApp) -> Job:
         job = Job(id=uuid.uuid4().hex, kind="import", target={"source_path": source_path})
@@ -88,7 +125,7 @@ class JobManager:
         self._add_event(job, "queued", {"target": target, "options": options})
         with self._lock:
             self._jobs[job.id] = job
-        self._executor.submit(self._run_download, job.id, request, app_factory)
+        self._queue_download(lambda: self._run_download(job.id, request, app_factory))
         return self.get(job.id)
 
     def start_actor_download(
@@ -107,7 +144,7 @@ class JobManager:
         self._add_event(job, "queued", {"target": target, "options": options})
         with self._lock:
             self._jobs[job.id] = job
-        self._executor.submit(self._run_actor_download, job.id, request, app_factory)
+        self._queue_download(lambda: self._run_actor_download(job.id, request, app_factory))
         return self.get(job.id)
 
     def get(self, job_id: str) -> Job:

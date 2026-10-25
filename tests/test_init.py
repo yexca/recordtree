@@ -6,7 +6,7 @@ import sqlite3
 import pytest
 
 from recordtree.app import RecordTreeApp
-from recordtree.config import ensure_config, load_config, resolve_path
+from recordtree.config import ensure_config, load_config, resolve_path, save_config
 from recordtree.db import SCHEMA_VERSION, connect
 from recordtree.exceptions import ConfigError
 
@@ -154,6 +154,7 @@ def test_load_config_uses_defaults_for_missing_sections(tmp_path: Path, monkeypa
     assert loaded.safety_margin_percent == 5
     assert loaded.safety_margin_min_mb == 10240
     assert loaded.include_par2_by_default is False
+    assert loaded.max_concurrent_downloads == 2
     assert loaded.folder_template == "{actor_safe_name}/{record_group_id}"
 
 
@@ -161,3 +162,36 @@ def test_resolve_path_keeps_absolute_paths(tmp_path: Path) -> None:
     absolute = tmp_path / "custom.sqlite3"
 
     assert resolve_path(Path.cwd(), str(absolute)) == absolute
+
+
+def test_download_concurrency_defaults_when_missing_from_existing_config(tmp_path: Path) -> None:
+    config_path = tmp_path / "existing.toml"
+    contents = '[download]\nsafety_margin_percent = 7\nfolder_template = "{record_group_id}"\n'
+    config_path.write_text(contents, encoding="utf-8")
+
+    loaded = load_config(config_path)
+
+    assert loaded.max_concurrent_downloads == 2
+    assert loaded.safety_margin_percent == 7
+    assert loaded.folder_template == "{record_group_id}"
+    assert config_path.read_text(encoding="utf-8") == contents
+
+
+@pytest.mark.parametrize("limit", [1, 8])
+def test_download_concurrency_config_round_trip(tmp_path: Path, limit: int) -> None:
+    config_path = tmp_path / "settings.toml"
+    config_path.write_text(f"[download]\nmax_concurrent_downloads = {limit}\n", encoding="utf-8")
+
+    loaded = load_config(config_path)
+    save_config(config_path, loaded)
+
+    assert load_config(config_path).max_concurrent_downloads == limit
+
+
+@pytest.mark.parametrize("value", ["0", "9", "-1", "1.5", "true", '"2"'])
+def test_download_concurrency_rejects_invalid_config_values(tmp_path: Path, value: str) -> None:
+    config_path = tmp_path / "invalid.toml"
+    config_path.write_text(f"[download]\nmax_concurrent_downloads = {value}\n", encoding="utf-8")
+
+    with pytest.raises(ConfigError, match="integer from 1 to 8"):
+        load_config(config_path)

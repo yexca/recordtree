@@ -98,6 +98,7 @@ export const api = {
   settings: () => request<SettingsPayload>('/api/settings'),
   updateSettings: (body: {
     download: {
+      max_concurrent_downloads: number;
       folder_template: string;
       safety_margin_percent: number;
       minimum_free_space_mb: number;

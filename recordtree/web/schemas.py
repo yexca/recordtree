@@ -2,7 +2,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+
+from recordtree.config import DEFAULT_MAX_CONCURRENT_DOWNLOADS, MAX_CONCURRENT_DOWNLOADS
 
 
 class DownloadPlanRequest(BaseModel):
@@ -56,6 +58,7 @@ class MegaLoginRequest(BaseModel):
 
 
 class SettingsDownloadRequest(BaseModel):
+    max_concurrent_downloads: int = Field(default=DEFAULT_MAX_CONCURRENT_DOWNLOADS, strict=True, ge=1, le=MAX_CONCURRENT_DOWNLOADS)
     folder_template: str
     safety_margin_percent: int
     minimum_free_space_mb: int

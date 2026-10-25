@@ -30,7 +30,7 @@ The sidebar groups pages into Overview, Library, Transfers, and System. Running 
 - Record detail: metadata, active links with checkboxes, file names and copy buttons, and the download planner. It opens as a drawer from Records; the drawer's expand button opens the full page.
 - Downloads: live MEGAcmd output for active jobs, plus history filtered by status. Select a row to open its files, output log, and resume action.
 - Import: upload the Excel export, follow background progress, and open any past import to see its row errors. Each import syncs the library to the workbook, as described in [Import Data](cli.md#import-data).
-- Settings: download folder template (with a live example path), disk-space safety limits, `.par2` default, and the MEGAcmd account.
+- Settings: download concurrency, folder template (with a live example path), disk-space safety limits, `.par2` default, and the MEGAcmd account.
 - Maintenance: local health checks, database tools (backup, integrity, orphans, analyze, vacuum), backups, and an on-demand MEGAcmd check.
 
 ## Downloads
@@ -45,6 +45,10 @@ The filters start from the not-downloaded links, without `.par2` unless Settings
 The WebUI builds a download plan for the checked links and the output folder before starting MEGAcmd. Changing either discards the current plan, so the plan you confirm always matches what will run. Resuming a download of checked links downloads the ones that are still not downloaded.
 
 Settings > Downloads controls the default downloads root, the folder template, the `.par2` default used by the quick filters, and the disk-space safety limits. The default folder template is `{actor_safe_name}/{record_group_id}`, which produces actor folders under the downloads root.
+
+**Concurrent download jobs** sets the number of WebUI download jobs that run at once, from 1 to 8, with a default of 2. Extra jobs wait in submission order. Saving a higher limit starts waiting jobs immediately; a lower limit lets running jobs finish before more jobs start. A record download, a resumed download, or an actor batch each occupies one slot. Links within a job and records within an actor batch run sequentially. Imports use a separate queue, and CLI downloads are independent of this WebUI limit.
+
+The setting is stored as `max_concurrent_downloads` under `[download]` in `config/config.toml`. Configurations without this key use the default. Manual edits take effect on server startup or when a download is submitted; use Settings to apply a change immediately to waiting jobs.
 
 Downloads run as background jobs. The UI streams output and polls job status, showing the last 16,384 characters of live MEGAcmd output. Each job keeps up to 256 recent events, and the server retains the 32 most recently finished jobs alongside active jobs. Download and import history remain available in the database. Completed download details expose the full persisted MEGAcmd output when a log file is available.
 

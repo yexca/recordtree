@@ -6,9 +6,9 @@ import threading
 
 import pytest
 
-from recordtree.models import DownloadExecutionResult
+from recordtree.models import ActorDownloadResult, DownloadExecutionResult
 from recordtree.web.jobs import MAX_FINISHED_JOBS, MAX_JOB_EVENTS, MAX_OUTPUT_TAIL_CHARS, JobManager
-from recordtree.web.schemas import DownloadRequest
+from recordtree.web.schemas import ActorDownloadRequest, DownloadRequest
 
 
 def test_job_output_and_events_are_bounded_and_list_responses_are_summaries(tmp_path: Path) -> None:
@@ -41,7 +41,7 @@ def test_job_output_and_events_are_bounded_and_list_responses_are_summaries(tmp_
         assert len(json.dumps(summary)) < 20 * 1024
     finally:
         finish.set()
-        manager._executor.shutdown(wait=True)
+        manager.shutdown()
     completed = manager.get(created.id)
     assert completed.status == "completed"
     assert completed.events[-1].index > indexes[-1]
@@ -77,4 +77,122 @@ def test_finished_job_retention_keeps_active_jobs(tmp_path: Path) -> None:
             manager.get(completed_ids[0])
     finally:
         finish.set()
-        manager._executor.shutdown(wait=True)
+        manager.shutdown()
+
+
+class _BlockingDownloads:
+    def __init__(self, output: Path, count: int, *, fail_first: bool = False) -> None:
+        self.output = output
+        self.started = [threading.Event() for _ in range(count)]
+        self.finish = [threading.Event() for _ in range(count)]
+        self.fail_first = fail_first
+
+    def download(self, *, record_id_or_key, **_kwargs):
+        index = int(record_id_or_key)
+        self.started[index].set()
+        assert self.finish[index].wait(timeout=15)
+        if self.fail_first and index == 0:
+            raise RuntimeError("Synthetic download failure.")
+        return DownloadExecutionResult(index, index, "completed", 1, 0, self.output)
+
+    def download_actor(self, *, actor_id, **_kwargs):
+        result = self.download(record_id_or_key=str(actor_id))
+        return ActorDownloadResult(actor_id, 1, [result])
+
+    def release_all(self) -> None:
+        for event in self.finish:
+            event.set()
+
+
+def _wait_for_status(manager: JobManager, job_id: str, status: str) -> None:
+    with manager._condition:
+        assert manager._condition.wait_for(lambda: manager.get(job_id).status == status, timeout=5)
+
+
+@pytest.mark.parametrize("configured_limit", [None, 1, 8])
+def test_download_concurrency_caps_jobs_and_keeps_imports_independent(tmp_path: Path, configured_limit: int | None) -> None:
+    limit = configured_limit or 2
+    manager = JobManager() if configured_limit is None else JobManager(configured_limit)
+    downloads = _BlockingDownloads(tmp_path, limit + 2)
+
+    class ImportApp:
+        def import_file(self, _source_path, progress_callback=None):
+            return {"ok": True}
+
+    try:
+        jobs = [manager.start_download(DownloadRequest(record_id_or_key=str(index)), lambda: downloads) for index in range(limit)]
+        actor = manager.start_actor_download(ActorDownloadRequest(actor_id=limit), lambda: downloads)
+        last = manager.start_download(DownloadRequest(record_id_or_key=str(limit + 1)), lambda: downloads)
+        for event in downloads.started[:limit]:
+            assert event.wait(timeout=5)
+        assert all(manager.get(job.id).status == "running" for job in jobs)
+        assert manager.get(actor.id).status == "queued"
+        assert manager.get(last.id).status == "queued"
+
+        imported = manager.start_import(tmp_path / "synthetic.xlsx", ImportApp)
+        _wait_for_status(manager, imported.id, "completed")
+        assert manager.get(actor.id).status == "queued"
+
+        downloads.finish[0].set()
+        assert downloads.started[limit].wait(timeout=5)
+        assert manager.get(actor.id).status == "running"
+        assert manager.get(last.id).status == "queued"
+    finally:
+        downloads.release_all()
+        manager.shutdown()
+    assert manager.get(last.id).status == "completed"
+
+
+def test_download_concurrency_changes_apply_to_waiting_jobs_without_interrupting_running_jobs(tmp_path: Path) -> None:
+    manager = JobManager()
+    downloads = _BlockingDownloads(tmp_path, 10)
+    try:
+        jobs = [manager.start_download(DownloadRequest(record_id_or_key=str(index)), lambda: downloads) for index in range(10)]
+        assert downloads.started[0].wait(timeout=5)
+        assert downloads.started[1].wait(timeout=5)
+        assert all(manager.get(job.id).status == "queued" for job in jobs[2:])
+
+        manager.set_download_concurrency(8)
+        for event in downloads.started[:8]:
+            assert event.wait(timeout=5)
+        assert all(manager.get(job.id).status == "queued" for job in jobs[8:])
+
+        manager.set_download_concurrency(1)
+        assert all(manager.get(job.id).status == "running" for job in jobs[:8])
+        for index in range(7):
+            downloads.finish[index].set()
+            _wait_for_status(manager, jobs[index].id, "completed")
+        assert manager.get(jobs[7].id).status == "running"
+        assert all(manager.get(job.id).status == "queued" for job in jobs[8:])
+
+        downloads.finish[7].set()
+        assert downloads.started[8].wait(timeout=5)
+        assert manager.get(jobs[9].id).status == "queued"
+        downloads.finish[8].set()
+        assert downloads.started[9].wait(timeout=5)
+    finally:
+        downloads.release_all()
+        manager.shutdown()
+    assert all(manager.get(job.id).status == "completed" for job in jobs)
+
+
+def test_failed_download_releases_its_slot_for_record_and_actor_jobs(tmp_path: Path) -> None:
+    manager = JobManager(1)
+    downloads = _BlockingDownloads(tmp_path, 3, fail_first=True)
+    try:
+        failed = manager.start_download(DownloadRequest(record_id_or_key="0"), lambda: downloads)
+        record = manager.start_download(DownloadRequest(record_id_or_key="1"), lambda: downloads)
+        actor = manager.start_actor_download(ActorDownloadRequest(actor_id=2), lambda: downloads)
+        assert downloads.started[0].wait(timeout=5)
+        downloads.finish[0].set()
+        assert downloads.started[1].wait(timeout=5)
+        assert manager.get(failed.id).status == "failed"
+        assert manager.get(failed.id).error == "Synthetic download failure."
+        assert manager.get(actor.id).status == "queued"
+        downloads.finish[1].set()
+        assert downloads.started[2].wait(timeout=5)
+        assert manager.get(record.id).status == "completed"
+    finally:
+        downloads.release_all()
+        manager.shutdown()
+    assert manager.get(actor.id).status == "completed"

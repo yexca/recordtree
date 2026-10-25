@@ -4,7 +4,9 @@ from dataclasses import dataclass, replace
 import io
 import json
 from pathlib import Path
+import threading
 import time
+from unittest.mock import Mock
 
 import httpx2
 from openpyxl import Workbook
@@ -13,7 +15,7 @@ import pytest
 from recordtree.app import RecordTreeApp
 from recordtree.db import connect
 from recordtree.importer.service import ImportService
-from recordtree.models import ImportRecord, ImportStats, LinkItem, MegaCommandResult, MegaLoginStatus
+from recordtree.models import ActorDownloadResult, DownloadExecutionResult, ImportRecord, ImportStats, LinkItem, MegaCommandResult, MegaLoginStatus
 from recordtree.repositories import ImportRepository, utc_now_sql
 from recordtree.web.api import app
 from recordtree.web.jobs import MAX_JOB_EVENTS, MAX_OUTPUT_TAIL_CHARS, JobManager
@@ -310,6 +312,7 @@ async def test_settings_endpoints_read_and_update_download_defaults(
         current = (await client.get("/api/settings")).json()
         assert current["download"]["folder_template"] == "{actor_safe_name}/{record_group_id}"
         assert current["download"]["minimum_free_space_mb"] == 10240
+        assert current["download"]["max_concurrent_downloads"] == 2
         assert "title_safe" in current["variables"]
 
         updated = (
@@ -321,6 +324,7 @@ async def test_settings_endpoints_read_and_update_download_defaults(
                         "safety_margin_percent": 7,
                         "minimum_free_space_mb": 2048,
                         "include_par2_by_default": True,
+                        "max_concurrent_downloads": 8,
                     },
                 },
             )
@@ -329,6 +333,81 @@ async def test_settings_endpoints_read_and_update_download_defaults(
         assert updated["download"]["safety_margin_percent"] == 7
         assert updated["download"]["minimum_free_space_mb"] == 2048
         assert updated["download"]["include_par2_by_default"] is True
+        assert updated["download"]["max_concurrent_downloads"] == 8
+        assert RecordTreeApp().download_concurrency() == 8
+        assert (await client.get("/api/settings")).json()["download"]["max_concurrent_downloads"] == 8
+
+
+@pytest.mark.parametrize("limit", [0, 9, -1, 1.5, True, "2", None])
+async def test_settings_reject_invalid_download_concurrency_without_saving(tmp_path: Path, monkeypatch, limit) -> None:
+    _setup_record(tmp_path, monkeypatch)
+    config_path = tmp_path / "config" / "config.toml"
+    contents = config_path.read_text(encoding="utf-8")
+    async with _test_client() as client:
+        current = (await client.get("/api/settings")).json()
+        current["download"]["max_concurrent_downloads"] = limit
+        response = await client.put("/api/settings", json={"download": current["download"]})
+    assert response.status_code == 422
+    assert config_path.read_text(encoding="utf-8") == contents
+
+
+@pytest.mark.parametrize("kind", ["record", "actor", "resume"])
+async def test_download_endpoints_use_configured_limit_and_settings_start_waiting_jobs(tmp_path: Path, monkeypatch, kind: str) -> None:
+    _setup_record(tmp_path, monkeypatch)
+    service = RecordTreeApp()
+    download_settings = service.web_settings()["download"]
+    download_settings["max_concurrent_downloads"] = 1
+    service.update_web_settings(**download_settings)
+
+    manager = JobManager()
+    monkeypatch.setattr("recordtree.web.api.job_manager", manager)
+    configure = Mock(wraps=manager.set_download_concurrency)
+    monkeypatch.setattr(manager, "set_download_concurrency", configure)
+    started = [threading.Event(), threading.Event()]
+    finish = threading.Event()
+    counter_lock = threading.Lock()
+    calls = 0
+
+    def download(_self, **_kwargs):
+        nonlocal calls
+        with counter_lock:
+            index = calls
+            calls += 1
+        started[index].set()
+        assert finish.wait(timeout=15)
+        return DownloadExecutionResult(index, 1, "completed", 1, 0, tmp_path)
+
+    def download_actor(self, **kwargs):
+        return ActorDownloadResult(1, 1, [download(self, **kwargs)])
+
+    monkeypatch.setattr(RecordTreeApp, "download", download)
+    monkeypatch.setattr(RecordTreeApp, "download_actor", download_actor)
+    monkeypatch.setattr(RecordTreeApp, "get_download_resume_request", lambda _self, _id: {"record_id_or_key": "1"})
+    endpoint, body = {
+        "record": ("/api/downloads", {"record_id_or_key": "1"}),
+        "actor": ("/api/downloads/actor", {"actor_id": 1}),
+        "resume": ("/api/downloads/1/resume", None),
+    }[kind]
+    try:
+        async with _test_client() as client:
+            first = await client.post(endpoint, json=body)
+            assert first.status_code == 200
+            assert started[0].wait(timeout=5)
+            second = await client.post(endpoint, json=body)
+            assert second.status_code == 200
+            configure.assert_called_with(1)
+            assert manager.get(second.json()["job_id"]).status == "queued"
+
+            download_settings["max_concurrent_downloads"] = 8
+            response = await client.put("/api/settings", json={"download": download_settings})
+            assert response.status_code == 200
+            assert response.json()["download"]["max_concurrent_downloads"] == 8
+            configure.assert_called_with(8)
+            assert started[1].wait(timeout=5)
+            assert manager.get(first.json()["job_id"]).status == "running"
+    finally:
+        finish.set()
+        manager.shutdown()
 
 
 async def test_maintenance_endpoints_report_and_run_safe_actions(

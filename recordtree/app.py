@@ -954,6 +954,10 @@ class RecordTreeApp:
         finally:
             conn.close()
 
+    def download_concurrency(self) -> int:
+        config_path = config_module.ensure_config(config_module.default_config_path())
+        return config_module.load_config(config_path).max_concurrent_downloads
+
     def web_settings(self) -> dict[str, object]:
         config_path = config_module.ensure_config(config_module.default_config_path())
         app_config = config_module.load_config(config_path)
@@ -962,6 +966,7 @@ class RecordTreeApp:
                 "downloads": _relative_or_absolute(app_config.downloads_dir),
             },
             "download": {
+                "max_concurrent_downloads": app_config.max_concurrent_downloads,
                 "folder_template": app_config.folder_template,
                 "safety_margin_percent": app_config.safety_margin_percent,
                 "minimum_free_space_mb": app_config.safety_margin_min_mb,
@@ -977,6 +982,7 @@ class RecordTreeApp:
         safety_margin_percent: int,
         minimum_free_space_mb: int,
         include_par2_by_default: bool,
+        max_concurrent_downloads: int = config_module.DEFAULT_MAX_CONCURRENT_DOWNLOADS,
     ) -> dict[str, object]:
         config_path = config_module.ensure_config(config_module.default_config_path())
         app_config = config_module.load_config(config_path)
@@ -987,6 +993,7 @@ class RecordTreeApp:
         normalized_template = normalize_download_folder_template(folder_template)
         updated = replace(
             app_config,
+            max_concurrent_downloads=config_module.validate_max_concurrent_downloads(max_concurrent_downloads),
             safety_margin_percent=safety_margin_percent,
             safety_margin_min_mb=minimum_free_space_mb,
             include_par2_by_default=include_par2_by_default,

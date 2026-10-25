@@ -24,6 +24,7 @@ from .jobs import JobManager
 async def lifespan(_app: FastAPI):
     try:
         RecordTreeApp().init()
+        job_manager.set_download_concurrency(RecordTreeApp().download_concurrency())
     except RecordTreeError:
         pass
     yield
@@ -115,18 +116,21 @@ def downloads(
 
 @app.post("/api/downloads")
 def create_download(request: DownloadRequest) -> dict[str, object]:
+    job_manager.set_download_concurrency(RecordTreeApp().download_concurrency())
     job = job_manager.start_download(request)
     return {"job_id": job.id, "status": job.status}
 
 
 @app.post("/api/downloads/actor")
 def create_actor_download(request: ActorDownloadRequest) -> dict[str, object]:
+    job_manager.set_download_concurrency(RecordTreeApp().download_concurrency())
     job = job_manager.start_actor_download(request)
     return {"job_id": job.id, "status": job.status}
 
 
 @app.post("/api/downloads/{download_id}/resume")
 def resume_download(download_id: int) -> dict[str, object]:
+    job_manager.set_download_concurrency(RecordTreeApp().download_concurrency())
     request = DownloadRequest(**RecordTreeApp().get_download_resume_request(download_id))
     job = job_manager.start_download(request)
     return {"job_id": job.id, "status": job.status}
@@ -188,14 +192,16 @@ def settings() -> dict[str, object]:
 
 @app.put("/api/settings")
 def update_settings(request: SettingsUpdateRequest) -> dict[str, object]:
-    return _serialize(
-        RecordTreeApp().update_web_settings(
-            folder_template=request.download.folder_template,
-            safety_margin_percent=request.download.safety_margin_percent,
-            minimum_free_space_mb=request.download.minimum_free_space_mb,
-            include_par2_by_default=request.download.include_par2_by_default,
-        )
+    service = RecordTreeApp()
+    updated = service.update_web_settings(
+        max_concurrent_downloads=request.download.max_concurrent_downloads,
+        folder_template=request.download.folder_template,
+        safety_margin_percent=request.download.safety_margin_percent,
+        minimum_free_space_mb=request.download.minimum_free_space_mb,
+        include_par2_by_default=request.download.include_par2_by_default,
     )
+    job_manager.set_download_concurrency(service.download_concurrency())
+    return _serialize(updated)
 
 
 @app.post("/api/mega/login")
