@@ -4,5 +4,9 @@
 /go.sum text eol=lf
 /cmd/** text=auto eol=lf
 /internal/** text=auto eol=lf
+/scripts/seed-demo/** text=auto eol=lf
 /web/embed.go text eol=lf
 /testdata/** text=auto eol=lf
+
+# cmd.exe needs CRLF, also in an archive that GitHub creates.
+*.bat text eol=crlf
