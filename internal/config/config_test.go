@@ -13,7 +13,7 @@ import (
 	"github.com/yexca/recordtree/internal/golden"
 )
 
-// recordedConfig has the field names of the Python AppConfig. Its paths are relative.
+// recordedConfig is a configuration as the golden file writes it. Its paths are relative.
 type recordedConfig struct {
 	DatabasePath           string `json:"database_path"`
 	DownloadsDir           string `json:"downloads_dir"`
@@ -57,7 +57,7 @@ func read(t *testing.T, path string) string {
 	return string(data)
 }
 
-func TestConfigMatchesPython(t *testing.T) {
+func TestGoldenConfigs(t *testing.T) {
 	want := golden.Load[struct {
 		DefaultText string                        `json:"default_text"`
 		Load        []golden.Case[string]         `json:"load"`

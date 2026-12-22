@@ -31,10 +31,11 @@ const (
 
 // Program is the program with its surroundings.
 type Program struct {
-	Stdin  io.Reader
-	Stdout io.Writer
-	Stderr io.Writer
-	WebUI  fs.FS // The built frontend, or nil.
+	Stdin   io.Reader
+	Stdout  io.Writer
+	Stderr  io.Writer
+	Version string // For --version.
+	WebUI   fs.FS  // The built frontend, or nil.
 
 	app   *app.App
 	input *bufio.Reader
@@ -133,6 +134,7 @@ func (p *Program) rootCommand() *cobra.Command {
 	root := &cobra.Command{
 		Use:           "recordtree",
 		Short:         "Local SQLite-backed Record Tree downloader.",
+		Version:       p.Version,
 		SilenceErrors: true,
 		SilenceUsage:  true,
 		RunE: func(command *cobra.Command, _ []string) error {

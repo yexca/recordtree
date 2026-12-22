@@ -2,82 +2,48 @@
 
 The `Makefile` is the entry point for validation; GitHub Actions runs the same targets. The validation targets and the pre-commit sensitive data check are described in [AGENTS.md](../../AGENTS.md#validation-commands).
 
-Install runtime and test dependencies:
+Run all tests:
 
 ```bash
-make python-install
+make go-test
 ```
 
-Run the full suite:
+`make go-race` runs the same tests with the race detector, which needs a C compiler. CI uses this target.
+
+Run one package, or some tests of it:
 
 ```bash
-make python-test
-```
-
-Run one file:
-
-```bash
-uv run pytest tests/test_import_service.py
-```
-
-Run focused tests:
-
-```bash
-uv run pytest tests/test_download.py -k par2
+go test ./internal/importer
+go test ./internal/transfer -run Resume
 ```
 
 ## Fixture Principles
 
-Keep fixtures small and synthetic. Tests should use temporary SQLite databases and generated files under `tmp_path` rather than real private exports.
+Keep fixtures small and synthetic. Tests create their databases, workbooks, and downloads in temporary folders and never use real private exports.
 
-Recommended fixture sizes:
+- `internal/app/apptest` prepares a working folder with a configuration, the fake MEGAcmd, and a small library, for tests of the whole program.
+- `internal/workbook/workbooktest` writes workbooks from rows or from their XML parts.
+- `testdata/` holds golden files: inputs with the results that the program must give for them. Stored data depends on many of these results. A source key, for example, decides which record a row updates, so a change to the normalization of text would separate existing libraries from their workbooks. Change a golden file only together with an intended change of the behavior.
 
-- Excel: 3 to 5 rows
-
-Real personal exports or credentials should not be committed. If manual testing needs sensitive real data, place it under `real_test/` and keep it out of commits.
+Never commit real personal exports or credentials. If manual testing needs sensitive real data, place it under `real_test/` and keep it out of commits.
 
 ## MEGAcmd Tests
 
-MEGAcmd tests must use mocks. Automated tests should not require:
+Automated tests must not require:
 
 - Real network access
 - A real MEGA account
 - Stored MEGA credentials
-- Actual `mega-get` downloads
+- An installed MEGAcmd
 
-Mock `subprocess.run`, `recordtree.mega.check_login`, or `recordtree.mega.download_link` depending on the layer under test. Assert subprocess arguments are lists and `shell=False`. To test the Windows batch file rules on any system, set `recordtree.mega.IS_WINDOWS`.
+The tests start real processes: `internal/mega/megatest` builds a small fake MEGAcmd and installs it in a temporary folder, on Windows behind the same batch files as the real one. A test tells the fake what to print, how to exit, and when to wait. `Fake.Serve` adds a server that keeps transfers after their command ended, writes files, and can wait for quota or stall. Configure the absolute paths of the fake, so that a test never finds an installed MEGAcmd on `PATH`.
 
-The Go tests start real processes: `internal/mega/megatest` builds a small fake MEGAcmd and installs it in a temporary folder, on Windows behind the same batch files as the real one. A test tells the fake what to print, how to exit, and when to wait. `Fake.Serve` adds a server that keeps transfers after their command ended, writes files, and can wait for quota or stall. Configure the absolute paths of the fake, so that a test never finds an installed MEGAcmd on `PATH`.
+The step that keeps arguments away from `cmd.exe` runs only on Windows. CI runs on Linux, so run `make go-test` on Windows after a change to `internal/mega`.
 
-## Comparison of Both Implementations
+## Manual Acceptance
 
-`make go-parity` gives the Python and the Go code the same synthetic input and compares what they do:
+The [demo library](../development/local.md#demo-library) is enough to try the WebUI. For an import of real data, use a copy of the library:
 
-- one download scenario against the fake MEGAcmd, by its recorded rows, results, logs, and jobs. The calls of MEGAcmd may differ only in the `--` before the values and in the [folder for each link](architecture.md#a-folder-for-each-link);
-- one list of API requests, valid and invalid, by status and JSON (`internal/httpapi/parity_test.go`). The test fails when the list misses a route of the Python API;
-- one list of command lines, by exit code and the words of the output (`internal/cli/parity_test.go`).
-
-Times, random ids, and folder names are replaced before the comparison. Add a request or command line there when its behavior changes in both implementations. An intended difference belongs in a Go test instead.
-
-## Backup Guidance
-
-Before large real-data imports:
-
-```bash
-recordtree stats
-```
-
-Back up `config/recordtree.sqlite3`. If SQLite WAL mode files are present, include `config/recordtree.sqlite3-wal` and `config/recordtree.sqlite3-shm`, or use the SQLite backup API.
-
-After imports, inspect:
-
-```bash
-recordtree stats
-recordtree list-undownloaded --limit 20
-```
-
-If the import completed with errors, review:
-
-```text
-config/logs/import_<import_id>_errors.csv
-```
+1. Copy a [backup](../user-guide/troubleshooting.md#backups) to `config/recordtree.sqlite3` in a folder of its own, and run the program there.
+2. Compare `recordtree stats` before and after the import.
+3. If the import completed with errors, review `config/logs/import_<import_id>_errors.csv`.

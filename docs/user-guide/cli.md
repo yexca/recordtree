@@ -1,6 +1,16 @@
 # CLI Guide
 
-The CLI entry point is `recordtree`.
+The program is `recordtree`. `recordtree --help` lists the commands, and `recordtree <command> --help` the options of one.
+
+## Install
+
+On Windows, install Go 1.27 or later and Node.js 24, and run `run-install.bat` in a clone of this repository. It builds `recordtree.exe` in the repository root and runs `recordtree init`. To update, stop RecordTree, pull the new source, and run the file again.
+
+In PowerShell, start the program from that folder as `.\recordtree.exe`. The examples in this guide write `recordtree`.
+
+On Linux, `make build` builds `recordtree` in the repository root with the same Go and Node versions. The Docker image contains the program, and [its guide](docker.md#import-from-the-shell) shows how to run commands there.
+
+Downloads also need an installation of MEGAcmd.
 
 ## Initialize
 
@@ -17,7 +27,9 @@ Default runtime paths, relative to the working directory:
 - Download output logs: `config/logs/downloads/download_<download_id>.log`
 - Database backups: `config/logs/backups/`
 - Downloads: `downloads/`
-- Cache: `cache/`, which holds files uploaded through the WebUI under `cache/uploads/` until they are imported
+- Cache: `cache/`, which holds the workbooks uploaded through the WebUI under `cache/uploads/`
+
+RecordTree keeps an uploaded workbook after its import and never deletes it. When no import is running or waiting for your answer, you can empty `cache/uploads/` yourself.
 
 The `[paths]` section of `config/config.toml` sets the logs, downloads, and cache locations.
 

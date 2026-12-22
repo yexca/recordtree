@@ -5,17 +5,14 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
-	"os"
-	"os/exec"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/yexca/recordtree/internal/domain"
 	"github.com/yexca/recordtree/internal/golden"
 )
 
-// goldenStore is what the Python code reads from the fixture library.
+// goldenStore is what every query reads from the fixture library, and the rows of its tables.
 type goldenStore struct {
 	Tables []jsontext.Value `json:"tables"`
 	Calls  []goldenCall     `json:"calls"`
@@ -27,7 +24,7 @@ type goldenCall struct {
 	golden.Outcome `json:",embed"`
 }
 
-// arguments holds the arguments of every recorded call, by their Python names.
+// arguments holds the arguments of every recorded call.
 type arguments struct {
 	RecordID       *int64  `json:"record_id"`
 	RecordIDOrKey  string  `json:"record_id_or_key"`
@@ -57,7 +54,7 @@ type arguments struct {
 	DownloadID     int64   `json:"download_id"`
 }
 
-// call runs the Go counterpart of a recorded Python call.
+// call runs the query that a recorded call names.
 func (c goldenCall) call(ctx context.Context, r Reader) (any, error) {
 	args := arguments{Page: 1, PageSize: DefaultLimit, Limit: DefaultLimit}
 	if err := json.Unmarshal(c.Args, &args, json.RejectUnknownMembers(true)); err != nil {
@@ -132,11 +129,11 @@ func (c goldenCall) call(ctx context.Context, r Reader) (any, error) {
 	case "list_download_items":
 		return r.ListDownloadItems(ctx, args.DownloadID)
 	}
-	return nil, fmt.Errorf("no Go counterpart of %s", c.Call)
+	return nil, fmt.Errorf("unknown call %s", c.Call)
 }
 
-// missingAsNull turns a NotFoundError into null. The Python repositories return None for a
-// missing import or download, and the application layer raises the error.
+// missingAsNull turns a NotFoundError into null. The golden file
+// has null for a missing import or download.
 func missingAsNull[T any](value *T, err error) (*T, error) {
 	if _, ok := err.(*domain.NotFoundError); ok {
 		return nil, nil
@@ -144,7 +141,7 @@ func missingAsNull[T any](value *T, err error) (*T, error) {
 	return value, err
 }
 
-// operation is one step of the fixture library, which scripts/go_golden.py replays as well.
+// operation is one step that builds the fixture library.
 type operation struct {
 	Op              string              `json:"op"`
 	ID              int64               `json:"id"`
@@ -365,7 +362,7 @@ func dumpTables(t testing.TB, db *DB) [][]any {
 	return tables
 }
 
-// checkLibrary compares the rows of a database and the result of every query with Python's.
+// checkLibrary compares the rows of a database and the result of every query with the golden file.
 func checkLibrary(t *testing.T, db *DB) {
 	want := golden.Load[goldenStore](t, "store.json")
 	tables := dumpTables(t, db)
@@ -386,50 +383,6 @@ func checkLibrary(t *testing.T, db *DB) {
 	}
 }
 
-func TestStoreMatchesPython(t *testing.T) {
+func TestGoldenLibrary(t *testing.T) {
 	checkLibrary(t, openLibrary(t, filepath.Join(t.TempDir(), "library.sqlite3")))
-}
-
-// TestDatabaseFilesWorkInBothImplementations opens a database that Python wrote, and has Python
-// open one that Go wrote. `make go-parity` sets the variable to a Python command.
-func TestDatabaseFilesWorkInBothImplementations(t *testing.T) {
-	python := strings.Fields(os.Getenv("RECORDTREE_PYTHON"))
-	if len(python) == 0 {
-		t.Skip("RECORDTREE_PYTHON is not set")
-	}
-	run := func(t *testing.T, command, path string) {
-		t.Helper()
-		script := filepath.Join("..", "..", "scripts", "go_golden.py")
-		output, err := exec.CommandContext(t.Context(), python[0], append(python[1:], script, command, path)...).CombinedOutput()
-		if err != nil {
-			t.Fatalf("%s: %v\n%s", command, err, output)
-		}
-	}
-	t.Run("written by Python", func(t *testing.T) {
-		path := filepath.Join(t.TempDir(), "python.sqlite3")
-		run(t, "build-db", path)
-		db := open(t, path)
-		if err := db.RequireSupportedSchema(t.Context()); err != nil {
-			t.Fatal(err)
-		}
-		checkLibrary(t, db)
-		before := dumpTables(t, db)
-		if err := db.InitializeSchema(t.Context()); err != nil {
-			t.Fatal(err)
-		}
-		if after := dumpTables(t, db); fmt.Sprint(before[0]) != fmt.Sprint(after[0]) {
-			t.Error("InitializeSchema changed the schema that Python created")
-		}
-	})
-	t.Run("written by Go", func(t *testing.T) {
-		path := filepath.Join(t.TempDir(), "go.sqlite3")
-		db := openLibrary(t, path)
-		run(t, "verify-db", path) // While Go has the database open.
-		checkLibrary(t, db)
-		if err := db.Close(); err != nil {
-			t.Fatal(err)
-		}
-		run(t, "verify-db", path)
-		checkLibrary(t, open(t, path))
-	})
 }

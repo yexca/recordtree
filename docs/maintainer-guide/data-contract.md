@@ -64,7 +64,7 @@ Row-level errors do not stop an import, and a row that fails to parse counts as 
 
 ## Schema Version
 
-`schema_meta` stores the schema version. RecordTree supports versions from `OLDEST_SUPPORTED_SCHEMA_VERSION` through `SCHEMA_VERSION`, inclusive, and upgrades supported older databases in place during initialization. It rejects versions outside this range. Open a newer database with a newer RecordTree release. For a database below the oldest supported version, move that file aside and import the workbook into a new database.
+`schema_meta` stores the schema version. RecordTree supports versions from `OldestSupportedSchemaVersion` through `SchemaVersion` in `internal/store/schema.go`, inclusive, and upgrades supported older databases in place during initialization. It rejects versions outside this range. Open a newer database with a newer RecordTree release. For a database below the oldest supported version, move that file aside and import the workbook into a new database.
 
 ## Download Status Values
 

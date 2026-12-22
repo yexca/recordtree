@@ -91,7 +91,7 @@ func certain[In, Out any](function func(In) Out) func(In) (Out, error) {
 	return func(in In) (Out, error) { return function(in), nil }
 }
 
-func TestRulesMatchPython(t *testing.T) {
+func TestGoldenRules(t *testing.T) {
 	want := golden.Load[goldenDomain](t, "domain.json")
 
 	golden.Run(t, "CleanText", want.CleanText, certain(func(in map[string]string) *string {
@@ -136,9 +136,9 @@ func TestRulesMatchPython(t *testing.T) {
 	}
 }
 
-// TestCharacterRulesMatchPython covers every code point, because source keys are hashes of folded
+// TestCharacterRulesStayTheSame covers every code point, because source keys are hashes of folded
 // and JSON-encoded text.
-func TestCharacterRulesMatchPython(t *testing.T) {
+func TestCharacterRulesStayTheSame(t *testing.T) {
 	want := golden.Load[goldenDomain](t, "domain.json")
 	var whitespace strings.Builder
 	folded, encoded := sha256.New(), sha256.New()
@@ -164,14 +164,15 @@ func TestCharacterRulesMatchPython(t *testing.T) {
 		t.Errorf("whitespace: got %+q\nwant %+q", whitespace.String(), want.Whitespace)
 	}
 	if got := hex.EncodeToString(folded.Sum(nil)); got != want.CaseFoldSHA256 {
-		t.Errorf("CaseFold differs from str.casefold of Unicode %s", want.UnicodeVersion)
+		t.Errorf("CaseFold differs from the full case folding of Unicode %s", want.UnicodeVersion)
 	}
 	if got := hex.EncodeToString(encoded.Sum(nil)); got != want.JSONStringSHA256 {
-		t.Error("JSON strings differ from json.dumps")
+		t.Error("JSON strings are written differently, which changes source keys")
 	}
 }
 
-func TestModelsMatchPythonDataclasses(t *testing.T) {
+// The WebUI reads these fields.
+func TestModelsKeepTheirJSONFields(t *testing.T) {
 	types := []any{
 		LinkItem{}, ImportRecord{}, ImportStats{}, ImportProgress{}, ImportResult{}, InitResult{},
 		ActorSummary{}, SourceSummary{}, ActorPage{}, SourcePage{}, RecordSummary{}, RecordPage{},
@@ -188,7 +189,7 @@ func TestModelsMatchPythonDataclasses(t *testing.T) {
 		"RecordSummary": "RecordPage", "SourceSummary": "SourcePage", "ImportDetail": "ImportPage",
 		"ImportErrorSummary": "ImportErrorPage", "DownloadDetail": "DownloadPage",
 	}
-	scalars := map[string]string{"int": "int64", "str": "string", "Path": "string", "bool": "bool"}
+	scalars := map[string]string{"integer": "int64", "text": "string", "boolean": "bool"}
 
 	want := golden.Load[goldenDomain](t, "domain.json").Models
 	for _, value := range types {
@@ -199,7 +200,7 @@ func TestModelsMatchPythonDataclasses(t *testing.T) {
 		}
 		wantFields, ok := want[name]
 		if !ok {
-			t.Errorf("%s has no Python dataclass", name)
+			t.Errorf("%s is not in the golden file", name)
 			continue
 		}
 		delete(want, name)
@@ -210,29 +211,29 @@ func TestModelsMatchPythonDataclasses(t *testing.T) {
 		}
 		for i, field := range fields {
 			jsonName, _, _ := strings.Cut(field.Tag.Get("json"), ",")
-			pythonName, pythonType := wantFields[i][0], wantFields[i][1]
-			if jsonName != pythonName {
-				t.Errorf("%s field %d is %q, want %q", name, i, jsonName, pythonName)
+			wantName, wantType := wantFields[i][0], wantFields[i][1]
+			if jsonName != wantName {
+				t.Errorf("%s field %d is %q, want %q", name, i, jsonName, wantName)
 				continue
 			}
-			pythonType, optional := strings.CutSuffix(pythonType, " | None")
+			wantType, optional := strings.CutSuffix(wantType, " | null")
 			fieldType := field.Type
 			switch {
 			case fieldType.Kind() == reflect.Pointer:
 				fieldType = fieldType.Elem()
 				if !optional {
-					t.Errorf("%s.%s is a pointer, but Python type %s is never None", name, jsonName, pythonType)
+					t.Errorf("%s.%s is a pointer, but must never be null", name, jsonName)
 				}
 			case optional && fieldType != reflect.TypeFor[TypeFilter]() && !slices.Contains(neverNull, name+"."+jsonName):
 				t.Errorf("%s.%s must be able to be null", name, jsonName)
 			}
-			if scalar, ok := scalars[pythonType]; ok && fieldType.Name() != scalar {
+			if scalar, ok := scalars[wantType]; ok && fieldType.Name() != scalar {
 				t.Errorf("%s.%s is %s, want %s", name, jsonName, fieldType, scalar)
 			}
 		}
 	}
 	for name := range want {
-		t.Errorf("Python dataclass %s has no Go type in this test", name)
+		t.Errorf("%s of the golden file has no type in this test", name)
 	}
 }
 

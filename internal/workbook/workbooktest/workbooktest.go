@@ -1,4 +1,4 @@
-// Package workbooktest writes small workbooks for tests.
+// Package workbooktest writes small workbooks for tests and scripts/seed-demo.
 package workbooktest
 
 import (
@@ -65,7 +65,7 @@ func WriteRowsDeclaring(t testing.TB, path, dimension string, rows ...[]any) {
 		sheet.WriteString("</row>")
 	}
 	Write(t, path, map[string]string{
-		"[Content_Types].xml": contentTypes, // Python needs it.
+		"[Content_Types].xml": contentTypes,
 		"_rels/.rels":         fmt.Sprintf(relationships, "officeDocument", "xl/workbook.xml"),
 		"xl/workbook.xml": `<workbook xmlns="` + mainNamespace + `" xmlns:r="` + officeNamespace +
 			`"><sheets><sheet name="Data" sheetId="1" r:id="rId1"/></sheets></workbook>`,

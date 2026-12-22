@@ -170,7 +170,7 @@ func convert[T any](p parameters, name string, value jsontext.Value, kind kind[T
 	return converted
 }
 
-// The conversions follow Pydantic, so a client may send a number as text, for example.
+// A client may write a value in more than one way, such as a number as text.
 var (
 	text    = kind[string]{toText, "text"}
 	integer = kind[int64]{toInteger, "an integer"}

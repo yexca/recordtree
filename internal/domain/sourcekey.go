@@ -7,8 +7,8 @@ import (
 	"encoding/json/v2"
 )
 
-// sourceKeyPayload declares its fields in name order. Together with compact output and null for
-// a missing date, that makes the hashed bytes equal those of the Python implementation.
+// sourceKeyPayload declares its fields in name order. Libraries hold the hashes of this form, with
+// compact output and null for a missing date, so it must not change.
 type sourceKeyPayload struct {
 	ActorRaw     string  `json:"actor_raw"`
 	DeliveryDate *string `json:"delivery_date"`

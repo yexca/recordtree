@@ -114,6 +114,15 @@ func (e *environment) addRecord(actor, title string, links ...domain.LinkItem) (
 	return id, linkIDs
 }
 
+func (e *environment) actorID(name string) int64 {
+	e.t.Helper()
+	actors, err := e.db.SearchActors(e.t.Context(), name, 1)
+	if err != nil || len(actors) != 1 {
+		e.t.Fatal(actors, err)
+	}
+	return actors[0].ID
+}
+
 // addDownload records an attempt of one link with the same status for both.
 func (e *environment) addDownload(recordID, linkID int64, status string) (id int64) {
 	e.t.Helper()
@@ -397,6 +406,81 @@ func TestDeclinedDownloadIsRecordedAsCancelled(t *testing.T) {
 	if _, err := os.Stat(e.settings.DownloadsDir); err == nil {
 		t.Error("a declined download created its folder")
 	}
+	request, err := e.ResumeRequest(t.Context(), result.DownloadID)
+	equal(t, "error", err, nil)
+	equal(t, "status of the resumed download", e.download(request, Hooks{}).Status, "completed")
+}
+
+func TestConfiguredMarginDecidesWhetherADownloadStarts(t *testing.T) {
+	t.Parallel()
+	e := setup(t)
+	e.settings.SafetyMarginPercent, e.settings.SafetyMarginMinMB = 50, 0
+	e.saveSettings()
+	for free, status := range map[int64]string{899: "blocked", 900: "completed"} {
+		*e.disk = fakeDisk(free)
+		equal(t, fmt.Sprint("status with ", free, " free bytes"), e.download(Request{Record: e.record, IncludePar2: true}, Hooks{}).Status, status)
+	}
+}
+
+func TestLinkWithoutATypeIsDownloaded(t *testing.T) {
+	t.Parallel()
+	e := setup(t)
+	id, _ := e.addRecord("Another Actor", "Unknown type", domain.LinkItem{MegaURL: url("first")}, domain.LinkItem{MegaURL: url("second"), FileType: new(".zip")})
+	record, err := e.db.GetRecord(t.Context(), fmt.Sprint(id))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The source key names a record like its id does. The exit code of a download is that of its last link.
+	e.script(map[string]megatest.Reply{url("first"): {Exit: 9}})
+	result := e.download(Request{Record: record.SourceKey}, Hooks{})
+	equal(t, "links", e.fake.Links(), []string{url("first"), url("second")})
+	equal(t, "row", e.row(result.DownloadID), row{"failed", "0", "completed=1 failed=1", []string{"failed 9 -", "completed 0 -"}})
+
+	e.script(nil)
+	request, err := e.ResumeRequest(t.Context(), result.DownloadID)
+	equal(t, "error", err, nil)
+	equal(t, "resumed record", request.Record, record.SourceKey)
+	e.download(request, Hooks{})
+	equal(t, "links", e.fake.Links(), []string{url("first"), url("second")})
+}
+
+func TestLogKeepsTheWholeOutput(t *testing.T) {
+	t.Parallel()
+	e := setup(t)
+	var output strings.Builder
+	for i := range 100_000 {
+		fmt.Fprintf(&output, "line %06d\n", i)
+	}
+	e.script(map[string]megatest.Reply{url(1): {Stdout: output.String()}})
+	result := e.download(Request{Record: e.record, Types: new("mp4")}, Hooks{})
+	log, err := e.Log(t.Context(), result.DownloadID)
+	if err != nil || log != output.String() {
+		t.Errorf("the log has %d of %d characters, %v", len(log), output.Len(), err)
+	}
+	if message := e.row(result.DownloadID).Items[0]; len(message) > 5000 {
+		t.Errorf("the message of the item has %d characters", len(message))
+	}
+}
+
+// The folder settings can change between a download and its resumption.
+func TestResumedDownloadKeepsItsFolder(t *testing.T) {
+	t.Parallel()
+	e := setup(t)
+	for name, output := range map[string]string{"chosen": filepath.Join(e.dir, "chosen"), "configured": ""} {
+		e.settings.FolderTemplate = "{title_safe}"
+		e.saveSettings()
+		e.script(map[string]megatest.Reply{url(1): {Exit: 9}})
+		first := e.download(Request{Record: e.record, Types: new("mp4"), Output: output}, Hooks{})
+		e.settings.FolderTemplate = "{source}"
+		e.saveSettings()
+		e.script(nil)
+		request, err := e.ResumeRequest(t.Context(), first.DownloadID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		second := e.download(request, Hooks{})
+		equal(t, name, []string{second.Status, second.OutputDir}, []string{"completed", first.OutputDir})
+	}
 }
 
 func TestRefusedLinkFailsAloneAndSaysWhy(t *testing.T) {
@@ -534,13 +618,10 @@ func TestActorBatch(t *testing.T) {
 		id, _ := e.addRecord("Batch Actor", fmt.Sprint("Batch title ", i), domain.LinkItem{MegaURL: url(fmt.Sprint("batch/", i)), FileType: new(".mp4")})
 		ids = append(ids, fmt.Sprint(id))
 	}
-	actors, err := e.db.SearchActors(t.Context(), "Batch Actor", 1)
-	if err != nil || len(actors) != 1 {
-		t.Fatal(actors, err)
-	}
+	actorID := e.actorID("Batch Actor")
 	batch := func(ctx context.Context, request ActorRequest) domain.ActorDownloadResult {
 		t.Helper()
-		request.ActorID = actors[0].ID
+		request.ActorID = actorID
 		result, err := e.DownloadActor(ctx, request, Hooks{})
 		if err != nil {
 			t.Fatal(err)
@@ -574,9 +655,10 @@ func TestActorBatch(t *testing.T) {
 	equal(t, "rest", statuses(batch(t.Context(), ActorRequest{Count: 5})), []string{"completed", "completed"})
 	nothing := batch(t.Context(), ActorRequest{Count: 5})
 	equal(t, "selected", nothing.SelectedCount, int64(0))
-	equal(t, "message", *nothing.Message, fmt.Sprintf("No undownloaded records found for actor id %d.", actors[0].ID))
+	equal(t, "results", len(nothing.Results), 0)
+	equal(t, "message", *nothing.Message, fmt.Sprintf("No undownloaded records found for actor id %d.", actorID))
 
-	_, err = e.DownloadActor(t.Context(), ActorRequest{ActorID: 999, Count: 3}, Hooks{})
+	_, err := e.DownloadActor(t.Context(), ActorRequest{ActorID: 999, Count: 3}, Hooks{})
 	wantError[*domain.NotFoundError](t, err, "999")
 }
 
@@ -601,13 +683,10 @@ func TestActorBatchSkipsRecordsWithNothingToDownload(t *testing.T) {
 	partial, partialLinks := e.addRecord("Skip Actor", "Only par2 left", link("done", ".mp4"), link("left", ".par2"))
 	e.addDownload(partial, partialLinks[0], "completed")
 	e.addRecord("Skip Actor", "Only par2", link("par2", ".par2"))
-	actors, err := e.db.SearchActors(t.Context(), "Skip Actor", 1)
-	if err != nil || len(actors) != 1 {
-		t.Fatal(actors, err)
-	}
+	actorID := e.actorID("Skip Actor")
 	batch := func(request ActorRequest, hooks Hooks) domain.ActorDownloadResult {
 		t.Helper()
-		request.ActorID = actors[0].ID
+		request.ActorID = actorID
 		result, err := e.DownloadActor(t.Context(), request, hooks)
 		if err != nil {
 			t.Fatal(err)
@@ -623,7 +702,7 @@ func TestActorBatchSkipsRecordsWithNothingToDownload(t *testing.T) {
 	none := batch(ActorRequest{Count: 5, Types: new("zip")}, Hooks{})
 	equal(t, "nothing selected", []any{none.SelectedCount, len(none.Results)}, []any{int64(0), 0})
 	equal(t, "message", *none.Message, fmt.Sprintf(
-		"Nothing to download for actor id %d: the file type settings exclude every undownloaded link.", actors[0].ID))
+		"Nothing to download for actor id %d: the file type settings exclude every undownloaded link.", actorID))
 
 	// A record that another download finishes while the batch runs does not end the batch.
 	all := batch(ActorRequest{Count: 5, IncludePar2: true}, Hooks{Confirm: func(plan *domain.DownloadPlan) bool {
@@ -636,7 +715,8 @@ func TestActorBatchSkipsRecordsWithNothingToDownload(t *testing.T) {
 	equal(t, "links", e.fake.Links(), []string{url("par2"), url("left"), url("oldest")})
 }
 
-func TestRequestJSONEqualsPython(t *testing.T) {
+// Libraries hold requests in this form.
+func TestRequestJSON(t *testing.T) {
 	t.Parallel()
 	for want, request := range map[string]Request{
 		`{"include_par2": false, "kind": "record", "link_ids": null, "only_undownloaded": false, "output": "/图书/a\"b", "record_id_or_key": "1", "types": null}`: {Record: "1"},

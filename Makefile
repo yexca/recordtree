@@ -1,7 +1,6 @@
-.PHONY: python-install python-lint python-test go-lint go-test go-parity go-golden web-install web-build web-dev scripts-test sensitive-check actionlint docker-build dependency-audit
-.PHONY: ci-style ci-python ci-go ci-web ci
+.PHONY: build go-lint go-test go-race web-install web-build web-dev scripts-test sensitive-check actionlint docker-build dependency-audit
+.PHONY: ci-style ci-go ci-web ci
 
-UV ?= uv
 NPM ?= npm
 NODE ?= node
 GO ?= go
@@ -10,39 +9,24 @@ DOCKER ?= docker
 DOCKER_IMAGE ?= recordtree:dev
 ACTIONLINT_VERSION ?= v1.7.12
 
-# uv.lock pins every Python package. --locked fails instead of rewriting the
-# lock when it no longer matches pyproject.toml; run `uv lock` to update it.
-python-install:
-	$(UV) sync --locked
-
-python-lint:
-	$(UV) run --locked ruff check recordtree tests scripts
-
-python-test:
-	$(UV) run --locked pytest
+# Builds the program with the WebUI in the repository root. Without
+# web/dist/index.html it would compile too, but have no WebUI.
+build: web-build
+	test -f web/dist/index.html
+	CGO_ENABLED=0 $(GO) build -tags webui -trimpath -o ./ ./cmd/recordtree
 
 # gofmt -d prints what it would change and fails when there is something.
 go-lint:
-	$(GOFMT) -d cmd internal web/embed.go
+	$(GOFMT) -d cmd internal scripts web/embed.go
 	$(GO) vet ./...
 	$(GO) vet -tags webui ./cmd/... ./web
 
 go-test:
 	$(GO) test ./...
 
-# Compares the Go code with the Python code directly: the golden files must be
-# up to date, each side must read a database that the other one wrote, and both
-# must import random workbooks, download, answer API requests, and run command
-# lines alike. It needs both toolchains, so it is not part of the CI sequence.
-# RECORDTREE_PYTHON_SOURCE can name a directory with another version of the
-# Python code, also for go-golden.
-go-parity:
-	$(UV) run --locked python scripts/go_golden.py check
-	RECORDTREE_PYTHON="$(UV) run --locked python" $(GO) test -count=1 -run BothImplementations ./internal/store ./internal/importer ./internal/transfer ./internal/httpapi ./internal/cli
-
-# Rewrites the golden files from the Python code.
-go-golden:
-	$(UV) run --locked python scripts/go_golden.py write
+# The same tests with the race detector, which needs a C compiler.
+go-race:
+	$(GO) test -race ./...
 
 web-install:
 	cd web && $(NPM) ci
@@ -72,8 +56,7 @@ docker-build:
 dependency-audit:
 	cd web && $(NPM) audit --audit-level=moderate
 
-ci-style: python-lint scripts-test actionlint
-ci-python: python-test
-ci-go: go-lint go-test
+ci-style: scripts-test actionlint
+ci-go: go-lint go-race
 ci-web: web-build
-ci: ci-style ci-python ci-go ci-web docker-build
+ci: ci-style ci-go ci-web docker-build

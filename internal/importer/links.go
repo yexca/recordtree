@@ -78,8 +78,8 @@ func parseLink(item jsontext.Value) (domain.LinkItem, *domain.ImportRowError) {
 	return link, nil
 }
 
-// nonFinite matches the numbers NaN and Infinity, which JSON does not have but Python and
-// JavaScript tools can write, and strings, so that text inside of them is left alone.
+// nonFinite matches the numbers NaN and Infinity, which JSON does not have but some
+// tools write, and strings, so that text inside of them is left alone.
 var nonFinite = regexp.MustCompile(`"(?:[^"\\]|\\.)*"|\bNaN\b|-?\bInfinity\b`)
 
 // parseJSON returns the only value in text. NaN and Infinity count as null.
@@ -134,7 +134,7 @@ func cleanJSONText(value jsontext.Value) *string {
 	return domain.CleanText(*text)
 }
 
-// parseSize reads a size as Python's int does: a number loses its fraction, and a string holds
+// parseSize reads the size of a file: a number loses its fraction, and a string holds
 // decimal digits of any script with an optional sign and single underscores between them.
 func parseSize(value jsontext.Value) (int64, bool) {
 	switch value.Kind() {

@@ -506,5 +506,5 @@ func (j *job) snapshot() Job {
 	return state
 }
 
-// now returns the time in the form of Python's datetime.isoformat.
+// now returns the time in the form that the API uses for jobs.
 func now() string { return time.Now().UTC().Format("2006-01-02T15:04:05.000000-07:00") }

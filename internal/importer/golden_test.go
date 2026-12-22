@@ -6,10 +6,7 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"maps"
-	"os"
-	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -20,7 +17,7 @@ import (
 	"github.com/yexca/recordtree/internal/workbook/workbooktest"
 )
 
-// goldenImports is what the Python importer did with MEGA JSON and with a sequence of workbooks.
+// goldenImports records the outcome of importing MEGA JSON and a sequence of workbooks.
 type goldenImports struct {
 	Parts         map[string]string `json:"parts"` // Parts of every workbook.
 	MaskedColumns [][2]string       `json:"masked_columns"`
@@ -46,26 +43,15 @@ type goldenImport struct {
 	Tables         []jsontext.Value `json:"tables"` // Each one as its name and rows, after the import.
 }
 
-// comparableError returns the message and raw value of a row-level error as far as both
-// implementations write the same. The JSON parsers word a syntax error differently, and Python
-// stores a rejected JSON object, list, or boolean in the notation of Python instead of JSON.
-func comparableError(errorType, message string, rawValue *string) (string, string) {
-	raw := "null"
-	if rawValue != nil {
-		raw = *rawValue
-	}
-	switch {
-	case errorType == "mega_json_parse_error":
+// withoutSyntaxError returns the message of a row-level error without the text of the JSON package.
+func withoutSyntaxError(errorType, message string) string {
+	if errorType == "mega_json_parse_error" {
 		message, _, _ = strings.Cut(message, ":")
-	case errorType != "mega_json_invalid_root" && strings.ContainsAny(raw[:min(len(raw), 1)], "{["):
-		raw = raw[:1]
-	case raw == "True" || raw == "true" || raw == "nan":
-		raw = "null"
 	}
-	return message, raw
+	return message
 }
 
-func TestParseLinksMatchesPython(t *testing.T) {
+func TestGoldenLinks(t *testing.T) {
 	for _, c := range golden.Load[goldenImports](t, "imports.json").MegaJSON {
 		t.Run(c.In, func(t *testing.T) {
 			links, err := parseLinks(domain.Strip(c.In))
@@ -80,10 +66,9 @@ func TestParseLinksMatchesPython(t *testing.T) {
 			case err == nil:
 				t.Errorf("got links, want %s", c.Error.Type)
 			default:
-				message, raw := comparableError(err.ErrorType, err.Message, err.RawValue)
-				wantMessage, wantRaw := comparableError(c.Error.Type, c.Error.Message, c.Error.RawValue)
-				if err.ErrorType != c.Error.Type || message != wantMessage || raw != wantRaw {
-					t.Errorf("got  %s, %s, %s\nwant %s, %s, %s", err.ErrorType, message, raw, c.Error.Type, wantMessage, wantRaw)
+				message, raw, wantRaw := withoutSyntaxError(err.ErrorType, err.Message), mustMarshal(t, err.RawValue), mustMarshal(t, c.Error.RawValue)
+				if err.ErrorType != c.Error.Type || message != c.Error.Message || raw != wantRaw {
+					t.Errorf("got  %s, %s, %s\nwant %s, %s, %s", err.ErrorType, message, raw, c.Error.Type, c.Error.Message, wantRaw)
 				}
 			}
 		})
@@ -99,47 +84,11 @@ func mustMarshal(t testing.TB, value any) string {
 	return string(data)
 }
 
-func TestImportsMatchPython(t *testing.T) {
+// TestGoldenImports runs a sequence of imports into one database and compares the outcome, the progress
+// reports, and every table after each of them.
+func TestGoldenImports(t *testing.T) {
 	want := golden.Load[goldenImports](t, "imports.json")
-	checkImports(t, &want, want.Imports)
-}
-
-// TestRandomImportsMatchBothImplementations has Python import sequences of random workbooks, and
-// repeats them. `make go-parity` sets the variable to a Python command.
-func TestRandomImportsMatchBothImplementations(t *testing.T) {
-	python := strings.Fields(os.Getenv("RECORDTREE_PYTHON"))
-	if len(python) == 0 {
-		t.Skip("RECORDTREE_PYTHON is not set")
-	}
-	path := filepath.Join(t.TempDir(), "random.json")
-	script := filepath.Join("..", "..", "scripts", "go_golden.py")
-	output, err := exec.CommandContext(t.Context(), python[0], append(python[1:], script, "random-imports", path)...).CombinedOutput()
-	if err != nil {
-		t.Fatalf("%v\n%s", err, output)
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var random struct {
-		Sequences [][]goldenImport `json:"sequences"`
-	}
-	if err := json.Unmarshal(data, &random); err != nil {
-		t.Fatal(err)
-	}
-	want := golden.Load[goldenImports](t, "imports.json")
-	for i, sequence := range random.Sequences {
-		t.Run(fmt.Sprint(i), func(t *testing.T) {
-			t.Parallel()
-			checkImports(t, &want, sequence)
-		})
-	}
-}
-
-// checkImports runs a sequence of imports into one database and compares the outcome, the progress
-// reports, and every table with Python's after each of them.
-func checkImports(t *testing.T, shared *goldenImports, sequence []goldenImport) {
-	if len(sequence) == 0 {
+	if len(want.Imports) == 0 {
 		t.Fatal("no imports")
 	}
 	directory := t.TempDir()
@@ -155,9 +104,9 @@ func checkImports(t *testing.T, shared *goldenImports, sequence []goldenImport) 
 			t.Fatal(err)
 		}
 	}
-	for i, step := range sequence {
+	for i, step := range want.Imports {
 		ok := t.Run(step.Name, func(t *testing.T) {
-			parts := maps.Clone(shared.Parts)
+			parts := maps.Clone(want.Parts)
 			maps.Copy(parts, step.Parts)
 			path := filepath.Join(directory, fmt.Sprintf("import%d.xlsx", i+1))
 			workbooktest.Write(t, path, parts)
@@ -168,7 +117,7 @@ func checkImports(t *testing.T, shared *goldenImports, sequence []goldenImport) 
 			var events [][3]any
 			settings := config.Config{LogsDir: filepath.Join(directory, "config", "logs")}
 			result, err := Import(t.Context(), db, settings, path, Options{
-				AllowLargeRemoval: true, // Python has no limit.
+				AllowLargeRemoval: true,
 				Progress: func(p domain.ImportProgress) {
 					events = append(events, [3]any{p.Phase, p.CompletedRows, *p.TotalRows})
 				},
@@ -188,10 +137,10 @@ func checkImports(t *testing.T, shared *goldenImports, sequence []goldenImport) 
 				t.Errorf("events: got %s\nwant %s", got, want)
 			}
 
-			for _, column := range shared.MaskedColumns {
+			for _, column := range want.MaskedColumns {
 				execute(fmt.Sprintf("UPDATE %s SET %s = ? WHERE %[2]s NOT LIKE 'import %%'", column[0], column[1]), fmt.Sprintf("import %d", i+1))
 			}
-			for _, statement := range shared.FixedValues {
+			for _, statement := range want.FixedValues {
 				execute(statement)
 			}
 			for _, table := range step.Tables {
@@ -253,13 +202,9 @@ func checkTable(t *testing.T, db *sql.DB, golden jsontext.Value) {
 		t.Fatal(err)
 	}
 	if name == "import_errors" {
-		for _, row := range slices.Concat(got, want[1:]) {
+		for _, row := range got {
 			row := row.([]any)
-			var raw *string
-			if text, ok := row[6].(string); ok {
-				raw = &text
-			}
-			row[5], row[6] = comparableError(row[4].(string), row[5].(string), raw)
+			row[5] = withoutSyntaxError(row[4].(string), row[5].(string))
 		}
 	}
 	if len(got) != len(want)-1 {

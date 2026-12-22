@@ -280,8 +280,8 @@ func TestRowsWithProblemsAreRowErrors(t *testing.T) {
 	}{
 		"actor":         {"Cv", "  ", "3 required_field_missing actor_raw"},
 		"title":         {"title", nil, "3 required_field_missing title"},
-		"upload title":  {"Alltitle", "", "3 required_field_missing upload_title"},
-		"links":         {"MEGALinks", nil, "3 required_field_missing mega_json"},
+		"upload title":  {"Alltitle", "  ", "3 required_field_missing upload_title"},
+		"links":         {"MEGALinks", "  ", "3 required_field_missing mega_json"},
 		"delivery date": {"Date", " 2026-02-30", "3 date_invalid  2026-02-30"},
 		"entry date":    {"EnterDate", 20261301, "3 date_invalid 20261301"},
 		"size too large": {"MEGALinks", `{"MEGALinks": [{"MEGALinks": "https://example.invalid/a", "Size": 9223372036854775808}]}`,
@@ -371,8 +371,82 @@ func TestGroupFollowsItsLinks(t *testing.T) {
 	f.checkNames([]string{"Actor"}, []string{"Other"})
 
 	f.checkStats(f.importRows(row("Renamed", links("a.mp4"), "Planform", nil)), domain.ImportStats{TotalRows: 1, UpdatedGroups: 1})
+	if source := f.record("1").Source; source != "" {
+		t.Errorf("got source %q, want none", source)
+	}
 	f.checkDownloaded("1", "all")
 	f.checkNames([]string{"Actor"}, nil)
+}
+
+func TestRowUpdatesTheGroupWithTheMostOfItsLinks(t *testing.T) {
+	f := newFixture(t)
+	f.importRows(row("One", links("a.mp4", "b.mp4")), row("Two", links("c.mp4", "d.mp4")))
+	f.checkStats(f.importRows(row("Three links", links("a.mp4", "c.mp4", "d.mp4")), row("One link", links("b.mp4"))),
+		domain.ImportStats{TotalRows: 2, UpdatedGroups: 2, LinkSetsChanged: 2})
+	if titles := []string{f.record("1").Title, f.record("2").Title}; !slices.Equal(titles, []string{"One link", "Three links"}) {
+		t.Errorf("got titles %q", titles)
+	}
+}
+
+// The links of a row count more than its source key.
+func TestSourceKeyDoesNotTakeTheGroupOfAnotherRow(t *testing.T) {
+	f := newFixture(t)
+	f.importRows(row("Title", links("a.mp4")))
+	f.checkStats(f.importRows(row("Title", links("b.mp4")), row("Renamed", links("a.mp4"))),
+		domain.ImportStats{TotalRows: 2, InsertedGroups: 1, UpdatedGroups: 1, InsertedLinks: 1})
+	if titles := []string{f.record("1").Title, f.record("2").Title}; !slices.Equal(titles, []string{"Renamed", "Title"}) {
+		t.Errorf("got titles %q", titles)
+	}
+}
+
+func TestSourceKeyPrefersALiveGroupAndThenTheNewest(t *testing.T) {
+	f := newFixture(t)
+	f.importRows(row("Title", links("a.mp4")))
+	f.importRows(row("Renamed", links("a.mp4")), row("Title", links("b.mp4")))
+	f.importRows(row("Title", links("a.mp4", "b.mp4"))) // Group 2 keeps the same source key, but is removed.
+	f.importRows(row("Title", links("c.mp4")))
+	if ids := f.linkIDs("1"); len(ids) != 1 || ids["c.mp4"] == 0 {
+		t.Errorf("got links %v of the live group", ids)
+	}
+	f.importRows(row("Other", links("other.mp4")))
+	f.importRows(row("Title", links("d.mp4")))
+	if ids := f.linkIDs("2"); len(ids) != 1 || ids["d.mp4"] == 0 {
+		t.Errorf("got links %v of the newest group", ids)
+	}
+}
+
+func TestEditsWithoutAnotherSourceKeyAreStored(t *testing.T) {
+	f := newFixture(t)
+	f.importRows(row("Title", links("a.mp4", "b.mp4")))
+	updated := domain.ImportStats{TotalRows: 1, UpdatedGroups: 1}
+	f.checkStats(f.importRows(row("Title", links("a.mp4", "b.mp4"), "Remark", "edited", "MovieSize", "3 GB", "m4aSize", nil, "CVSign", "99999 - Actor")), updated)
+	if record := f.record("1"); *record.Note != "edited" || *record.SizeRaw != "video 3 GB" || *record.SizeBytes != 3<<30 {
+		t.Errorf("got record %+v", record)
+	}
+	if records, err := f.db.SearchTitle(t.Context(), "99999", 10); err != nil || len(records) != 1 {
+		t.Errorf("the edited search text finds %v, %v", records, err)
+	}
+
+	f.importRows(row("Title", links("a.mp4", "b.mp4")))
+	updated.LinkSetsChanged = 1
+	for _, megaJSON := range []string{
+		links("b.mp4", "a.mp4"), links("b.mp4", "a.zip"), strings.ReplaceAll(links("b.mp4", "a.zip"), "1024", "4096"),
+	} {
+		f.checkStats(f.importRows(row("Title", megaJSON)), updated)
+	}
+	var got []string
+	for _, link := range f.record("1").Links {
+		got = append(got, fmt.Sprint(link.LinkOrder, " ", *link.FileName, " ", *link.FileType, " ", link.SizeBytes))
+	}
+	if want := []string{"1 [Actor]b.mp4 .mp4 4096", "2 [Actor]a.zip .zip 4096"}; !slices.Equal(got, want) {
+		t.Errorf("got links %q, want %q", got, want)
+	}
+}
+
+func TestActorsDifferByLetterCase(t *testing.T) {
+	f := newFixture(t)
+	f.importRows(row("One", links("a.mp4")), row("Two", links("b.mp4"), "Cv", "ACTOR"))
+	f.checkNames([]string{"Actor", "ACTOR"}, []string{"Source"})
 }
 
 func TestGroupKeepsItsSourceKeyWithoutItsLinks(t *testing.T) {
@@ -622,8 +696,7 @@ func TestProgressIsReportedInSteps(t *testing.T) {
 	}
 }
 
-// TestUnusualJSON has input that makes the Python importer fail as a whole, or that it
-// stores in the notation of Python.
+// Values that no other test has, and how the errors quote them.
 func TestUnusualJSON(t *testing.T) {
 	for text, want := range map[string]string{
 		`{"MEGALinks": [{"MEGALinks": "https://example.invalid/a", "Size": Infinity}]}`:                     "mega_size_invalid: null",

@@ -12,8 +12,10 @@ import (
 	"time"
 )
 
+// ScriptFile is the name of the file next to the commands that holds the Script.
+const ScriptFile = "script.json"
+
 const (
-	scriptFile = "script.json"
 	callsFile  = "calls.jsonl"
 	serverFile = "server.txt" // Address of a TransferServer.
 	serverName = "MEGAcmdServer"
@@ -105,7 +107,7 @@ func Program() {
 }
 
 func readReply(directory, verb string, arguments []string) Reply {
-	data, err := os.ReadFile(filepath.Join(directory, scriptFile))
+	data, err := os.ReadFile(filepath.Join(directory, ScriptFile))
 	check(err)
 	var script Script
 	check(json.Unmarshal(data, &script))

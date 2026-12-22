@@ -22,16 +22,6 @@
       "reason": "Public download location of this repository's Compose file for running the published image."
     },
     {
-      "url": "https://pypi.org/simple",
-      "files": ["uv.lock"],
-      "reason": "Public PyPI index that uv.lock records as the source of every locked Python package."
-    },
-    {
-      "url": "https://files.pythonhosted.org/packages/**",
-      "files": ["uv.lock"],
-      "reason": "Public PyPI file host of the locked Python package distributions."
-    },
-    {
       "url": "https://registry.npmjs.org/**",
       "files": ["web/package-lock.json"],
       "reason": "Official public npm registry URLs for the locked frontend package distributions."
@@ -70,7 +60,6 @@
       "url": "http://schemas.openxmlformats.org/**",
       "files": [
         "internal/workbook/workbooktest/workbooktest.go",
-        "scripts/go_golden_imports.py",
         "testdata/imports.json",
         "testdata/workbook.json"
       ],
@@ -82,9 +71,14 @@
       "reason": "Versioned public documentation linked from the GitHub Release notes."
     },
     {
-      "url": "https://astral.sh/uv/*/install.ps1",
+      "url": "https://go.dev/dl/",
       "files": ["run-install.bat"],
-      "reason": "Official versioned uv installer that run-install.bat runs when uv is not on PATH."
+      "reason": "Official Go download page that run-install.bat names when Go is missing."
+    },
+    {
+      "url": "https://nodejs.org/",
+      "files": ["run-install.bat"],
+      "reason": "Official Node.js site that run-install.bat names when Node.js is missing."
     }
   ]
 }

@@ -1,6 +1,6 @@
 # Docker Deployment
 
-The Docker image builds the React frontend, serves it from the FastAPI backend, and installs the official Debian 12 MEGAcmd package.
+The Docker image holds RecordTree with its WebUI and the official Debian 12 MEGAcmd package.
 
 ## Images
 
@@ -25,12 +25,14 @@ Create an empty directory and download [`docker-compose.yml`](../../docker-compo
 curl -fsSLO https://raw.githubusercontent.com/yexca/recordtree/main/docker-compose.yml
 ```
 
-Edit `TZ` in the file to your own time zone, then start the service from that directory:
+Edit `TZ` in the file to your own time zone, and decide [who can reach the WebUI](#open-the-webui). Then start the service from that directory:
 
 ```bash
 docker compose pull
 docker compose up -d
 ```
+
+The first start creates the configuration and the database.
 
 ## Choose The Image
 
@@ -48,18 +50,28 @@ To update, change the tag (or keep `latest`) and run `docker compose pull` and `
 http://127.0.0.1:7647
 ```
 
-The Compose file binds port 7647 to the host's loopback interface. The WebUI API has no built-in authentication and controls the local library, downloads, settings, and MEGAcmd account. Keep the direct port local. For remote access, use an authenticated HTTPS reverse proxy or an SSH tunnel; a proxy in another container can reach port 7647 over a private Docker network without publishing it on all host interfaces.
+**The WebUI has no login, and the Compose file publishes its port on all network interfaces of the host.** Everyone who can reach port 7647 of this computer can read and change the library and the settings, start downloads, and use the MEGA account that is logged in.
 
-## Initialize Runtime Data
+To allow only this computer, bind the port to the loopback interface in `docker-compose.yml` and run `docker compose up -d` again:
 
-```bash
-docker compose exec recordtree-web recordtree init
-docker compose exec recordtree-web recordtree doctor
+```yaml
+    ports:
+      - "127.0.0.1:7647:7647"
+```
+
+### Remote Access
+
+For access from other computers, bind the port to the loopback interface and use an SSH tunnel or a reverse proxy with HTTPS and a login. A proxy in another container can reach port 7647 over a private Docker network, without a published port.
+
+The proxy must pass the original `Host` header on. RecordTree refuses changes that a browser sends from another website, and with a different `Host` header it can take its own WebUI for one. Pages then load, but every change fails with "RecordTree does not accept changes from other websites." In nginx, set the header in the `location` block:
+
+```nginx
+proxy_set_header Host $http_host;
 ```
 
 ## MEGA Login
 
-MEGA credentials are managed by MEGAcmd, not by RecordTree. You can log in from the WebUI Settings page or from the container shell.
+MEGA credentials are managed by MEGAcmd, not by RecordTree. You can log in from the WebUI Settings page or from the container shell. `doctor` checks the result:
 
 ```bash
 docker compose exec recordtree-web mega-login
@@ -79,6 +91,28 @@ The Compose file mounts these host directories:
 
 Runtime data and the MEGAcmd login survive container recreation because these paths live on the host. The layout inside `config/` and `cache/` follows [Default runtime paths](cli.md#initialize).
 
+Stop the service before you [restore a backup](troubleshooting.md#backups) of the database, because the running program keeps the file open.
+
+## Stop
+
+```bash
+docker compose down
+```
+
+A stop first pauses the running download in MEGAcmd, which can take longer than the 10 seconds that Docker waits by default. The Compose file therefore sets `stop_grace_period: 30s`. A container that you start with `docker run` needs the same time:
+
+```bash
+docker run --stop-timeout 30 ...
+```
+
+For a container that runs without this option, pass the time to the stop:
+
+```bash
+docker stop -t 30 <container>
+```
+
+If Docker ends the container before that, the exit code is 137. The library stays intact, and the next start records the running download as [interrupted](cli.md#interrupted-downloads), so you can resume it.
+
 ## Import From The Shell
 
 The container only sees mounted paths. To import with the CLI, put the file in `./cache` on the host and pass its container path:
@@ -92,5 +126,5 @@ docker compose exec recordtree-web recordtree import /app/cache/example.xlsx
 ```bash
 docker compose logs -f recordtree-web
 docker compose exec recordtree-web recordtree stats
-docker compose down
+docker compose exec recordtree-web recordtree --version
 ```

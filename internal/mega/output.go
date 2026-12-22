@@ -48,7 +48,7 @@ func (s *textStream) decode(data []byte, ended bool) {
 }
 
 // invalidLength returns how many of the first bytes one U+FFFD stands for: as many as could still
-// have become a character, which is what Python does.
+// have become a character.
 func invalidLength(data []byte) int {
 	length := 1
 	for length < len(data) && !utf8.FullRune(data[:length+1]) {
