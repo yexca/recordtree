@@ -294,8 +294,9 @@ func TestCommandTimesOut(t *testing.T) {
 	fake := megatest.Install(t)
 	gate := megatest.NewGate(t)
 	fake.SetScript(megatest.Script{Whoami: megatest.Reply{Stdout: "waiting\n", Gate: gate.Address(), Hold: true}})
-	result := must[domain.MegaCommandResult](t)(run(t.Context(), invocation{executable: fake.Command("mega-whoami"), timeout: time.Second}))
-	equal(t, "result", result, domain.MegaCommandResult{ExitCode: 1, Stdout: "waiting\n", Stderr: "Command timed out after 1 seconds."})
+	// Long enough for the command to start and write on a busy machine.
+	result := must[domain.MegaCommandResult](t)(run(t.Context(), invocation{executable: fake.Command("mega-whoami"), timeout: 5 * time.Second}))
+	equal(t, "result", result, domain.MegaCommandResult{ExitCode: 1, Stdout: "waiting\n", Stderr: "Command timed out after 5 seconds."})
 	if !gate.Arrive().Ends(5 * time.Second) {
 		t.Error("the command still runs")
 	}
