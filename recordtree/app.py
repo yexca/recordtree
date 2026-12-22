@@ -913,6 +913,7 @@ class RecordTreeApp:
                     )
                 except Exception as error:
                     result = MegaCommandResult(1, "", str(error))
+                    log_callback(f"{error}\n")
                 last_exit_code = result.exit_code
                 message = _command_message(result.stdout, result.stderr)
                 if result.exit_code == 0:

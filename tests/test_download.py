@@ -315,6 +315,43 @@ def test_download_forwards_megacmd_output_callback(
         assert handle.read() == "downloading\r100%\n"
 
 
+def test_refused_link_fails_its_item_and_reports_the_reason(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    group_id = _setup(tmp_path, monkeypatch)
+    monkeypatch.setattr("recordtree.mega.resolve_executable", lambda configured: configured)
+    monkeypatch.setattr(
+        "recordtree.mega.check_login",
+        lambda _whoami: MegaLoginStatus(True, 0, "Account: test"),
+    )
+    conn = connect(tmp_path / "config" / "recordtree.sqlite3")
+    try:
+        conn.execute(
+            "UPDATE download_links SET mega_url = ? WHERE file_type = '.mp4'",
+            ('https://example.invalid/d/1" other-folder --password=',),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    output_chunks: list[str] = []
+
+    result = RecordTreeApp().download(
+        str(group_id), types="mp4", assume_yes=True, output_callback=output_chunks.append
+    )
+
+    assert (result.status, result.failed) == ("failed", 1)
+    assert "double quote" in "".join(output_chunks)
+    log_path = tmp_path / "config" / "logs" / "downloads" / f"download_{result.download_id}.log"
+    assert "double quote" in log_path.read_text(encoding="utf-8")
+    conn = connect(tmp_path / "config" / "recordtree.sqlite3")
+    try:
+        item = conn.execute(
+            "SELECT status, message FROM download_items WHERE download_id = ?", (result.download_id,)
+        ).fetchone()
+        assert item["status"] == "failed"
+        assert "double quote" in item["message"]
+    finally:
+        conn.close()
+
+
 def test_download_cancelled_records_row(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     group_id = _setup(tmp_path, monkeypatch)
     monkeypatch.setattr("recordtree.mega.resolve_executable", lambda configured: configured)

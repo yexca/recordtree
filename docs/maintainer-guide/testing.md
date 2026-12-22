@@ -45,7 +45,7 @@ MEGAcmd tests must use mocks. Automated tests should not require:
 - Stored MEGA credentials
 - Actual `mega-get` downloads
 
-Mock `subprocess.run`, `recordtree.mega.check_login`, or `recordtree.mega.download_link` depending on the layer under test. Assert subprocess arguments are lists and `shell=False`.
+Mock `subprocess.run`, `recordtree.mega.check_login`, or `recordtree.mega.download_link` depending on the layer under test. Assert subprocess arguments are lists and `shell=False`. To test the Windows batch file rules on any system, set `recordtree.mega.IS_WINDOWS`.
 
 ## Backup Guidance
 
