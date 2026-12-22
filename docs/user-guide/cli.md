@@ -69,6 +69,8 @@ recordtree download --actor 12 --count 5 --yes
 
 By default, `.par2` files are excluded. Use `--include-par2` to include them.
 
+With `--actor`, `--count` is the number of records to download, newest first. Records whose undownloaded links are all excluded by `--types` or the `.par2` setting are skipped and do not count.
+
 When `--output` is omitted, downloads are stored under the configured downloads root using the folder template from `config/config.toml`. The default template is:
 
 ```text

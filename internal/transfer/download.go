@@ -250,23 +250,31 @@ func optional(text string) *string {
 }
 
 // DownloadActor downloads the undownloaded links of an actor's newest unfinished records, one
-// record after the other. It stops after a record that was interrupted.
+// record after the other. A record whose undownloaded links are all excluded by the file type
+// filters is skipped and does not count. The batch stops after a record that was interrupted.
 func (s *Service) DownloadActor(ctx context.Context, request ActorRequest, hooks Hooks) (domain.ActorDownloadResult, error) {
-	records, err := s.db.ListUndownloaded(ctx, "", "", &request.ActorID, request.Count)
+	records, skipped, err := s.selectRecords(ctx, request)
 	if err != nil {
 		return domain.ActorDownloadResult{}, err
 	}
 	result := domain.ActorDownloadResult{ActorID: request.ActorID, SelectedCount: int64(len(records))}
-	if len(records) == 0 {
+	switch {
+	case len(records) > 0:
+	case skipped:
+		result.Message = new(fmt.Sprintf(
+			"Nothing to download for actor id %d: the file type settings exclude every undownloaded link.", request.ActorID))
+	default:
 		result.Message = new(fmt.Sprintf("No undownloaded records found for actor id %d.", request.ActorID))
 	}
-	for _, record := range records {
-		id := strconv.FormatInt(record.ID, 10)
+	for _, id := range records {
 		recordRequest := Request{Record: id, IncludePar2: request.IncludePar2, Types: request.Types, OnlyUndownloaded: true}
 		if request.Output != "" {
 			recordRequest.Output = filepath.Join(request.Output, id)
 		}
 		download, err := s.Download(ctx, recordRequest, hooks)
+		if errors.Is(err, errNothingToDownload) {
+			continue // Another download finished the record in the meantime.
+		}
 		if err != nil {
 			return domain.ActorDownloadResult{}, err
 		}
@@ -276,4 +284,49 @@ func (s *Service) DownloadActor(ctx context.Context, request ActorRequest, hooks
 		}
 	}
 	return result, nil
+}
+
+// selectRecords returns the ids of the records for an actor batch, newest first. skipped reports
+// whether it passed over a record because the filters exclude its undownloaded links.
+func (s *Service) selectRecords(ctx context.Context, request ActorRequest) (ids []string, skipped bool, err error) {
+	if err := s.db.RequireActor(ctx, request.ActorID); err != nil {
+		return nil, false, err
+	}
+	count, err := store.NormalizeLimit(request.Count)
+	if err != nil {
+		return nil, false, err
+	}
+	settings, err := config.Load(s.configPath)
+	if err != nil {
+		return nil, false, err
+	}
+	filter := store.RecordFilter{ActorID: &request.ActorID, OnlyUndownloaded: true}
+	for page := int64(1); ; page++ {
+		records, err := s.db.ListRecords(ctx, filter, page, store.MaxLimit, store.DefaultRecordSort)
+		if err != nil {
+			return nil, false, err
+		}
+		for _, summary := range records.Items {
+			id := strconv.FormatInt(summary.ID, 10)
+			record, err := s.db.GetRecord(ctx, id)
+			if err != nil {
+				return nil, false, err
+			}
+			recordRequest := Request{IncludePar2: request.IncludePar2, Types: request.Types, OnlyUndownloaded: true}
+			err = filterLinks(&domain.DownloadPlan{}, record, recordRequest, settings.IncludePar2ByDefault)
+			if errors.Is(err, errNothingToDownload) {
+				skipped = true
+				continue
+			}
+			if err != nil {
+				return nil, false, err
+			}
+			if ids = append(ids, id); int64(len(ids)) == count {
+				return ids, skipped, nil
+			}
+		}
+		if page >= records.TotalPages {
+			return ids, skipped, nil
+		}
+	}
 }

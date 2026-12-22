@@ -2,6 +2,7 @@ package transfer
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -84,7 +85,10 @@ func chooseLinks(plan *domain.DownloadPlan, record *domain.RecordDetail, request
 	return nil
 }
 
-// filterLinks selects links by file type.
+// errNothingToDownload is the cause when no link of a record passes the filters of a request.
+var errNothingToDownload = errors.New("nothing to download")
+
+// filterLinks selects links by file type. The error for no match wraps errNothingToDownload.
 func filterLinks(plan *domain.DownloadPlan, record *domain.RecordDetail, request Request, par2ByDefault bool) error {
 	plan.IncludePar2 = request.IncludePar2 || par2ByDefault
 	if request.Types != nil {
@@ -104,7 +108,7 @@ func filterLinks(plan *domain.DownloadPlan, record *domain.RecordDetail, request
 	if plan.TypeFilter != nil {
 		filters += " and applying --types " + strings.Join(plan.TypeFilter, ",")
 	}
-	return &domain.ValidationError{Message: "No links selected after " + filters + "."}
+	return &domain.ValidationError{Message: "No links selected after " + filters + ".", Err: errNothingToDownload}
 }
 
 func selectLinks(record *domain.RecordDetail, onlyUndownloaded bool, selected func(domain.LinkSummary) bool) []domain.DownloadLink {

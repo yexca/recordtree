@@ -584,6 +584,53 @@ func TestActorBatchSkipsCompletedLinks(t *testing.T) {
 	equal(t, "links", e.fake.Links(), []string{url(2)})
 }
 
+func TestActorBatchSkipsRecordsWithNothingToDownload(t *testing.T) {
+	t.Parallel()
+	e := setup(t)
+	link := func(name, fileType string) domain.LinkItem {
+		return domain.LinkItem{MegaURL: url(name), FileType: &fileType}
+	}
+	e.addRecord("Skip Actor", "Oldest", link("oldest", ".mp4"))
+	raced, racedLinks := e.addRecord("Skip Actor", "Raced", link("raced", ".mp4"))
+	e.addRecord("Skip Actor", "Audio", link("audio", ".m4a"))
+	partial, partialLinks := e.addRecord("Skip Actor", "Only par2 left", link("done", ".mp4"), link("left", ".par2"))
+	e.addDownload(partial, partialLinks[0], "completed")
+	e.addRecord("Skip Actor", "Only par2", link("par2", ".par2"))
+	actors, err := e.db.SearchActors(t.Context(), "Skip Actor", 1)
+	if err != nil || len(actors) != 1 {
+		t.Fatal(actors, err)
+	}
+	batch := func(request ActorRequest, hooks Hooks) domain.ActorDownloadResult {
+		t.Helper()
+		request.ActorID = actors[0].ID
+		result, err := e.DownloadActor(t.Context(), request, hooks)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+
+	// Skipped records are newer than the others and do not use up the count.
+	first := batch(ActorRequest{Count: 1}, Hooks{})
+	equal(t, "selected", []any{first.SelectedCount, len(first.Results), first.Message}, []any{int64(1), 1, (*string)(nil)})
+	equal(t, "links", e.fake.Links(), []string{url("audio")})
+
+	none := batch(ActorRequest{Count: 5, Types: new("zip")}, Hooks{})
+	equal(t, "nothing selected", []any{none.SelectedCount, len(none.Results)}, []any{int64(0), 0})
+	equal(t, "message", *none.Message, fmt.Sprintf(
+		"Nothing to download for actor id %d: the file type settings exclude every undownloaded link.", actors[0].ID))
+
+	// A record that another download finishes while the batch runs does not end the batch.
+	all := batch(ActorRequest{Count: 5, IncludePar2: true}, Hooks{Confirm: func(plan *domain.DownloadPlan) bool {
+		if plan.RecordGroupID == partial {
+			e.addDownload(raced, racedLinks[0], "completed")
+		}
+		return true
+	}})
+	equal(t, "selected", []any{all.SelectedCount, len(all.Results)}, []any{int64(4), 3})
+	equal(t, "links", e.fake.Links(), []string{url("par2"), url("left"), url("oldest")})
+}
+
 func TestRequestJSONEqualsPython(t *testing.T) {
 	t.Parallel()
 	for want, request := range map[string]Request{
