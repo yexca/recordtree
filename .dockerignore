@@ -7,6 +7,7 @@ config
 demo
 dev_documents
 downloads
+env
 real_test
 record
 recordtree.exe
