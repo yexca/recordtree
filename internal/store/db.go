@@ -60,18 +60,23 @@ func openPool(path string, connections int, options ...string) (*sql.DB, error) 
 	for i := 0; i < len(options); i += 2 {
 		query.Set(options[i], options[i+1])
 	}
-	file := filepath.ToSlash(path)
-	if !strings.HasPrefix(file, "/") {
-		file = "/" + file // SQLite reads file:///C:/name as C:/name.
-	}
-	source := url.URL{Scheme: "file", Path: file, RawQuery: query.Encode()}
-	pool, err := sql.Open("sqlite", source.String())
+	pool, err := sql.Open("sqlite", fileURI(path, query))
 	if err != nil {
 		return nil, fmt.Errorf("open database %s: %w", path, err)
 	}
 	pool.SetMaxOpenConns(connections)
 	pool.SetMaxIdleConns(connections)
 	return pool, nil
+}
+
+// fileURI returns the URI that SQLite opens a file by. path is absolute.
+func fileURI(path string, query url.Values) string {
+	file := filepath.ToSlash(path)
+	if !strings.HasPrefix(file, "/") {
+		file = "/" + file // SQLite reads file:///C:/name as C:/name.
+	}
+	uri := url.URL{Scheme: "file", Path: file, RawQuery: query.Encode()}
+	return uri.String()
 }
 
 // Path returns the absolute path of the database file.

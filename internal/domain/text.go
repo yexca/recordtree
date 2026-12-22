@@ -3,6 +3,7 @@ package domain
 import (
 	"fmt"
 	"math"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -43,6 +44,20 @@ func CaseFold(text string) string {
 		}
 	}
 	return folded.String()
+}
+
+var integerPattern = regexp.MustCompile(`^([+-]?[0-9]+(?:_[0-9]+)*)(?:\.0+)?$`)
+
+// ParseInteger reads a whole number that the user typed. Surrounding whitespace, underscores
+// between digits, and decimals of zero are allowed. A number beyond 64 bits is the closest one
+// that fits, so it stays out of range for every limit and id.
+func ParseInteger(text string) (int64, bool) {
+	parts := integerPattern.FindStringSubmatch(Strip(text))
+	if parts == nil {
+		return 0, false
+	}
+	number, _ := strconv.ParseInt(strings.ReplaceAll(parts[1], "_", ""), 10, 64) // Fails only when it does not fit.
+	return number, true
 }
 
 // CleanText returns the stripped text of a workbook cell or JSON value, or nil when the value is

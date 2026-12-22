@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -69,7 +70,13 @@ func NormalizePage(page, pageSize int64) (limit, offset int64, err error) {
 		return 0, 0, &domain.ValidationError{Message: "Page must be at least 1."}
 	}
 	limit, err = NormalizeLimit(pageSize)
-	return limit, (page - 1) * limit, err
+	if err != nil {
+		return 0, 0, err
+	}
+	if page > math.MaxInt64/limit {
+		return limit, math.MaxInt64, nil // Behind every row.
+	}
+	return limit, (page - 1) * limit, nil
 }
 
 // conditions collects the terms of a WHERE clause with their arguments.
@@ -97,11 +104,13 @@ const (
 )
 
 // Conditions on a record rg. Testing for the existence of links stops at the first match, which
-// is faster than counting them.
+// is faster than counting them. The + of hasUndownloadedLink keeps SQLite from turning the test into
+// a join: it then reads every record of the library first, which takes ten times as long when the
+// records of some actors are counted.
 const (
 	hasActiveLink       = `EXISTS (` + linkOfRecord + `)`
 	hasCompletedLink    = `EXISTS (` + linkOfRecord + ` AND ` + linkCompleted + `)`
-	hasUndownloadedLink = `EXISTS (` + linkOfRecord + ` AND NOT ` + linkCompleted + `)`
+	hasUndownloadedLink = `+EXISTS (` + linkOfRecord + ` AND NOT ` + linkCompleted + `)`
 )
 
 var downloadedConditions = map[string]string{

@@ -19,6 +19,8 @@ const (
 	DefaultPath = "config/config.toml"
 	// MaxConcurrentDownloads is the highest value of Config.MaxConcurrentDownloads.
 	MaxConcurrentDownloads = 8
+	// DefaultMaxConcurrentDownloads applies when the file sets no number.
+	DefaultMaxConcurrentDownloads = 2
 )
 
 // Config is the content of the configuration file. Its paths are absolute; the file holds paths
@@ -46,7 +48,7 @@ func Default() Config {
 		DownloadsDir:           "downloads",
 		LogsDir:                "config/logs",
 		CacheDir:               "cache",
-		MaxConcurrentDownloads: 2,
+		MaxConcurrentDownloads: DefaultMaxConcurrentDownloads,
 		SafetyMarginPercent:    5,
 		SafetyMarginMinMB:      10240,
 		IncludePar2ByDefault:   false,
