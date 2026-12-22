@@ -72,14 +72,13 @@ def _record(rng: random.Random, index: int) -> ImportRecord:
                 mega_url=f"https://mega.example.invalid/file/{rng.getrandbits(40):010x}#{rng.getrandbits(64):016x}",
                 file_type=file_type,
                 size_bytes=size,
-                formatted_size=f"{size / GB:.2f} GB",
+                formatted_size=None,
             )
         )
     year = rng.choice([2022, 2023, 2024, 2024, 2025, 2025, 2026])
     delivered = None if rng.random() < 0.05 else f"{year}-{rng.randint(1, 12):02d}-{rng.randint(1, 28):02d}"
-    if rng.random() < 0.5:
-        # Current exports often put the full file name in the Type field.
-        links = [replace(link, file_name=f"[{actor}][{delivered}][{title}]{link.file_type}") for link in links]
+    links = [replace(link, file_name=f"[{actor}][{delivered}][{title}]{link.file_type}") for link in links]
+    audio = sum(link.size_bytes for link in links if link.file_type == ".m4a")
     return ImportRecord(
         actor_raw=actor,
         delivery_date=delivered,
@@ -88,8 +87,9 @@ def _record(rng: random.Random, index: int) -> ImportRecord:
         note=rng.choice(NOTES),
         upload_title=f"[{actor}] {title}",
         duplicate_search_raw=None,
-        source_name=rng.choice(PLATFORMS),
-        size_raw=f"{total / GB:.1f} GB",
+        # The export leaves the platform of some rows empty.
+        source_name="" if rng.random() < 0.2 else rng.choice(PLATFORMS),
+        size_raw=f"video {(total - audio) / GB:.2f} GB, audio {audio / GB:.2f} GB",
         size_bytes=total,
         source_row_number=index + 2,
         links=links,

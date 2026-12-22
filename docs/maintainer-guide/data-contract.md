@@ -4,37 +4,47 @@ This document describes the workbook RecordTree imports and the rules that keep 
 
 ## Excel Workbook
 
-RecordTree imports one source: the Record Tree Excel export (`.xlsx` or `.xlsm`). The active sheet has one header row with these columns, each named by its logical field or its export header:
+RecordTree imports one source: the Record Tree Excel export (`.xlsx` or `.xlsm`). The active sheet has one header row with these columns, matched by header without regard to case or order:
 
-| Field | Export header |
-| --- | --- |
-| `actor_raw` | `声优` |
-| `delivery_date` | `配信日期` |
-| `title` | `标题` |
-| `entry_date` | `录入日期` |
-| `note` | `备注` |
-| `upload_title` | `上传标题` |
-| `duplicate_search_raw` | `重复检索` |
-| `source_name` | `来源` |
-| `mega_json` | `MEGA` |
-| `size_raw` | `容量` |
+| Export header | Field | Row value |
+| --- | --- | --- |
+| `Stream_Cv` | `actor_raw` | Required |
+| `Stream_Date` | `delivery_date` | Optional date |
+| `Stream_title` | `title` | Required |
+| `Stream_EnterDate` | `entry_date` | Optional date |
+| `Stream_Remark` | `note` | Optional |
+| `Stream_Alltitle` | `upload_title` | Required |
+| `Stream_CVSign` | `duplicate_search_raw` | Optional |
+| `Stream_Planform` | `source_name` | Optional |
+| `Stream_MEGALinks` | `mega_json` | Required, see [MEGA JSON](#mega-json) |
+| `Stream_MovieSize` | video size | Optional size |
+| `Stream_m4aSize` | audio size | Optional size |
 
-Every column must be present. Extra columns are ignored and reported in import notes. Each row needs a value for `actor_raw`, `title`, `upload_title`, `source_name`, and `mega_json`.
+Every column must be present, also when all of its cells are empty. `Stream_telegram_Link` is a known column that is not imported and may be missing. Any other column is ignored and reported in import notes. A row without a value in a required column is a row-level import error.
 
-Dates may be typed Excel date cells or ISO-like strings. Blank dates become null. Invalid dates are row-level import errors.
+Dates are text such as `2026-01-02`, `2026/1/2`, or `2026年1月2日`; typed Excel date cells also work. Blank dates become null. A date that does not exist or has no four-digit year is a row-level import error.
+
+Sizes are text such as `1.23 GB` or `456.7 MB`, with 1024-based units. `size_bytes` is the sum of the video and audio sizes, and `size_raw` keeps both texts as `video 1.23 GB, audio 456.7 MB`. An empty size is left out of both. A size that cannot be read stays in `size_raw` and makes `size_bytes` null.
+
+A row without a platform is stored with an empty `source_name` and no `record_group_sources` row. It belongs to no platform in search and in the platform list, the CLI and WebUI show `-` in its record details, and the download folder template renders its `{source}` as `Unknown Source`.
 
 ## MEGA JSON
 
-Each row's `mega_json` is a JSON object whose `property` field is a non-empty list of link items. Other root fields, such as `FileNames`, `total`, and `FormattedSize`, are ignored. The export writes `null` for a row whose files have no MEGA links yet; that row imports as a record group without links, which search reports as `unknown`.
+Each row's `mega_json` is a JSON object whose `MEGALinks` field is a list of link items:
 
-Each `property` item is an object with:
+```json
+{"MEGALinks": [{"MEGALinks": "<url>", "Size": 1024, "FileNames": "[actor][date][title][date].mp4"}]}
+```
 
-- `Link`: required MEGA URL
+An empty list is a valid row whose files have no MEGA links yet. It imports as a record group without links, which search reports as `unknown`.
+
+Each item is an object with:
+
+- `MEGALinks`: required MEGA URL
 - `Size`: required non-negative integer byte count or numeric string
-- `Type`: optional; either an extension (`mp4`, `.MP4`) or a full file name (`[actor][date][title][date].mp4`). The extension becomes the link's file type, lower-case with a leading dot. A full file name is also kept as the link's file name.
-- `FormattedSize`: optional human-readable size
+- `FileNames`: optional full file name. The text after its last dot becomes the link's file type, lower-case with a leading dot; a name without a dot has no file type.
 
-String values may contain raw control characters such as line breaks, and surrounding whitespace is trimmed. Malformed JSON, a root that is neither an object nor `null`, a missing or empty `property`, a missing `Link`, or an invalid `Size` produce row-level import errors.
+Surrounding whitespace in string values is trimmed, and other fields are ignored. Malformed JSON, a root that is not an object, a `MEGALinks` field that is missing or not a list, an item that is not an object, a missing URL, or an invalid `Size` produce row-level import errors.
 
 ## Import Synchronization
 

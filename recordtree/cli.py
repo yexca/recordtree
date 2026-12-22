@@ -410,7 +410,7 @@ def _print_record_detail(detail: RecordDetail) -> None:
     table.add_row("delivery_date", _dash(detail.delivery_date))
     table.add_row("entry_date", _dash(detail.entry_date))
     table.add_row("title", detail.title)
-    table.add_row("source", detail.source)
+    table.add_row("source", _dash(detail.source))
     table.add_row("upload_title", detail.upload_title)
     table.add_row("note", _dash(detail.note))
     table.add_row("size", format_bytes(detail.size_bytes))
