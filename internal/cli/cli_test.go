@@ -45,8 +45,13 @@ func startWithPicker(t testing.TB, pick func(context.Context) (string, error), i
 // setup creates an environment with the sample library.
 func setup(t testing.TB) *apptest.Environment {
 	t.Helper()
+	return setupWith(t, apptest.Sample())
+}
+
+func setupWith(t testing.TB, records []apptest.Record) *apptest.Environment {
+	t.Helper()
 	e := apptest.Setup(t)
-	if got := start(t, "", "import", e.WriteWorkbook("sample.xlsx", apptest.Sample())); got.code != 0 {
+	if got := start(t, "", "import", e.WriteWorkbook("sample.xlsx", records)); got.code != 0 {
 		t.Fatalf("import: %+v", got)
 	}
 	return e
@@ -210,6 +215,19 @@ func TestPickerStaysClosedWithoutADesktop(t *testing.T) {
 	if _, err := openPicker(t.Context()); err != errNoPicker {
 		t.Errorf("got error %v, want %v", err, errNoPicker)
 	}
+}
+
+func TestImportAsksBeforeALargeRemoval(t *testing.T) {
+	const refusal = "Error: The workbook leaves out 1 of the 4 records in the library, so nothing was imported."
+	e := setup(t)
+	path := e.WriteWorkbook("shorter.xlsx", apptest.Sample()[1:])
+	start(t, "no\n", "import", path).check(t, 10, "allow the removal? [y/N]: ", refusal)
+	start(t, "", "import", path).check(t, 10, "", "Use --allow-removal")
+	start(t, "", "info", "1").check(t, 0, "API ASMR title", "")
+	start(t, "y\n", "import", path).check(t, 0, "Removed groups     1\n", refusal)
+
+	start(t, "", "import", e.WriteWorkbook("sample.xlsx", apptest.Sample())).check(t, 0, "Status             completed\n", "")
+	start(t, "", "import", path, "--allow-removal").check(t, 0, "Removed groups     1\n", "")
 }
 
 func TestImportShowsProgressOnlyInATerminal(t *testing.T) {

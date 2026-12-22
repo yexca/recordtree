@@ -51,7 +51,7 @@ func TestAPIInBothImplementations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := setup(t)
+	a := setupWith(t, apptest.Larger())
 	a.Configure(func(settings *config.Config) { settings.MaxConcurrentDownloads = 1 })
 	service := newServer(a.app, a.jobs, nil)
 
@@ -69,7 +69,7 @@ func TestAPIInBothImplementations(t *testing.T) {
 		}
 		unused[route[0]+" "+route[1]] = true
 	}
-	workbook, err := os.ReadFile(a.WriteWorkbook("changed.xlsx", append(apptest.Sample()[1:], apptest.Record{
+	workbook, err := os.ReadFile(a.WriteWorkbook("changed.xlsx", append(apptest.Larger()[1:], apptest.Record{
 		Actor: "New actor", Date: "2026-03-01", Title: "New title", Source: "YouTube", FirstFile: 20, Files: []string{"mp4"},
 	})))
 	if err != nil {
@@ -253,7 +253,7 @@ func parityExchanges(goDir, pythonDir, workbook string) []step {
 		{exchanges: join(
 			[]exchange{upload("notes.txt", "text"), upload("export", "text"), upload("...", "text"), {method: "POST", path: "/api/imports", body: "{}"}, {method: "POST", path: "/api/imports"}},
 			[]exchange{upload("../図 my export.xlsx", workbook)}, jobEnd,
-			get("/api/stats", "/api/records", "/api/actors/page", "/api/platforms/page", "/api/imports", "/api/records/1", "/api/records/5"),
+			get("/api/stats", "/api/records", "/api/actors/page", "/api/platforms/page", "/api/imports", "/api/records/1", "/api/records/15"),
 			[]exchange{upload("broken.xlsx", "not a workbook")}, jobEnd, get("/api/imports", "/api/imports/3", "/api/jobs?kind=import", "/api/jobs?kind=download"),
 		)},
 		{

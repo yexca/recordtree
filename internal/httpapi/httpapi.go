@@ -119,14 +119,31 @@ func (s *server) createImport(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, err)
 		return
 	}
-	job, err := started(s.jobs.StartImport(path, func(ctx context.Context, progress func(domain.ImportProgress)) (domain.ImportResult, error) {
-		return s.app.Import(ctx, path, progress)
-	}))
+	job, err := s.startImport(path, false)
 	if err != nil {
 		writeError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, job)
+}
+
+func (s *server) startImport(path string, allowLargeRemoval bool) (any, error) {
+	return started(s.jobs.StartImport(path, func(ctx context.Context, progress func(domain.ImportProgress)) (domain.ImportResult, error) {
+		return s.app.Import(ctx, path, app.ImportOptions{AllowLargeRemoval: allowLargeRemoval, Progress: progress})
+	}))
+}
+
+// allowRemoval starts a job that imports the workbook of a refused import with the removal allowed.
+func (s *server) allowRemoval(id string) (any, error) {
+	refused, err := s.jobs.Get(id)
+	if err != nil {
+		return nil, err
+	}
+	target, ok := refused.Target.(jobs.ImportTarget)
+	if !ok || refused.LargeRemoval == nil {
+		return nil, &domain.ValidationError{Message: "This job is not an import that was refused because of the records it would remove."}
+	}
+	return s.startImport(target.SourcePath, true)
 }
 
 // receiveUpload writes the form field "file" to the upload folder while it arrives and returns the

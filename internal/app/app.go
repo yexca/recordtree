@@ -175,9 +175,13 @@ func createFolders(paths ...string) error {
 	return nil
 }
 
+// ImportOptions tell what an import may do and who hears about its progress.
+type ImportOptions = importer.Options
+
 // Import makes the library match the workbook at path and creates the library when it is missing.
-// progress may be nil. It must be quick and must not call the App.
-func (a *App) Import(ctx context.Context, path string, progress func(domain.ImportProgress)) (domain.ImportResult, error) {
+// Without the option for it, a workbook that leaves out many records is a LargeRemovalError. The
+// function for the progress must be quick and must not call the App.
+func (a *App) Import(ctx context.Context, path string, options ImportOptions) (domain.ImportResult, error) {
 	// A mistyped path leaves no new library behind.
 	if err := importer.CheckSource(path); err != nil {
 		return domain.ImportResult{}, err
@@ -190,7 +194,7 @@ func (a *App) Import(ctx context.Context, path string, progress func(domain.Impo
 	if err != nil {
 		return domain.ImportResult{}, err
 	}
-	result, err := importer.Import(ctx, library.db, settings, path, importer.Options{Progress: progress})
+	result, err := importer.Import(ctx, library.db, settings, path, options)
 	if err != nil {
 		return domain.ImportResult{}, err
 	}

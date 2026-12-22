@@ -16,6 +16,7 @@ recordtree list-undownloaded --actor-id <actor-id>
 - Unsupported import extension: import the Excel export as `.xlsx` or `.xlsm`.
 - Missing required Excel columns: the workbook does not have the [column headers of the current export](../maintainer-guide/data-contract.md#excel-workbook). Export the library again.
 - Database uses an unsupported schema version: follow the [schema version rules](../maintainer-guide/data-contract.md#schema-version) to choose a compatible release or initialize a database for an unsupported older format.
+- "The workbook leaves out … of the … records": the export may be incomplete. Compare it with an earlier one. If it is complete, [allow the removal](cli.md#import-data).
 - Import row errors: check `config/logs/import_<import_id>_errors.csv`.
 - MEGAcmd missing: install MEGAcmd and ensure `mega-get` and `mega-whoami` are on `PATH`, or configure executable paths in `config/config.toml`.
 - MEGA link contains a double quote or a space, or is not a public link: the link in the workbook is damaged. Correct it and import the workbook again.

@@ -1,4 +1,4 @@
-import { ActionIcon, Alert, Button, Drawer, Group, Loader, Progress, Stack, Table, Text } from '@mantine/core';
+import { ActionIcon, Alert, Button, Drawer, Group, Loader, Modal, Progress, Stack, Table, Text } from '@mantine/core';
 import {
   IconAlertCircle,
   IconFileImport,
@@ -18,7 +18,7 @@ import { Pager } from '../components/Pager';
 import { StatusBadge, humanize } from '../components/StatusBadge';
 import { isTerminal, useJobStream } from '../hooks/useJobStream';
 import { errorMessage, formatBytes, formatDateTime, formatNumber, formatRelative, formatText } from '../lib/format';
-import { notifySuccess } from '../lib/notify';
+import { notifyError, notifySuccess } from '../lib/notify';
 import { useCachedState } from '../state/pageState';
 
 const ACCEPTED_EXTENSIONS = ['.xlsx', '.xlsm'];
@@ -135,7 +135,60 @@ function UploadPanel({ onStarted }: { onStarted: (job: ImportJob) => void }) {
   );
 }
 
-function JobPanel({ job, onDismiss }: { job: ImportJob | null; onDismiss: () => void }) {
+/** Asks whether an import that would remove many records may do so. */
+function RemovalDialog({
+  job,
+  opened,
+  onClose,
+  onStarted,
+}: {
+  job: ImportJob | null;
+  opened: boolean;
+  onClose: () => void;
+  onStarted: (job: ImportJob) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const removal = job?.large_removal;
+  if (!job || !removal) return null;
+  const count = `${formatNumber(removal.removed)} record${removal.removed === 1 ? '' : 's'}`;
+
+  const allow = async () => {
+    setBusy(true);
+    try {
+      const created = await api.allowRemoval(job.id);
+      onStarted((await api.job(created.job_id)) as ImportJob);
+    } catch (err) {
+      notifyError('Could not start the import', err);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal opened={opened} onClose={onClose} title={<Text fw={650}>Remove {count}?</Text>}>
+      <Stack gap="md">
+        <Text size="sm">
+          The workbook leaves out {formatNumber(removal.removed)} of the {formatNumber(removal.active)} records in the
+          library. Nothing was imported.
+        </Text>
+        <Text size="sm" c="dimmed">
+          If the export is incomplete, cancel and export the library again. A removed record and its download status come
+          back when a later import lists the record.
+        </Text>
+        <Group justify="flex-end" gap="xs">
+          <Button variant="default" onClick={onClose} disabled={busy}>
+            Cancel
+          </Button>
+          <Button color="red" loading={busy} onClick={allow}>
+            Import and remove
+          </Button>
+        </Group>
+      </Stack>
+    </Modal>
+  );
+}
+
+function JobPanel({ job, onDismiss, onReview }: { job: ImportJob | null; onDismiss: () => void; onReview: () => void }) {
   if (!job) {
     return (
       <Panel title="Current import">
@@ -189,6 +242,11 @@ function JobPanel({ job, onDismiss }: { job: ImportJob | null; onDismiss: () => 
         {job.error ? (
           <Alert color="red" variant="light" icon={<IconAlertCircle size={18} />}>
             {job.error}
+            {job.large_removal ? (
+              <Button mt="sm" size="xs" color="red" variant="light" onClick={onReview} style={{ display: 'block' }}>
+                Review removal
+              </Button>
+            ) : null}
           </Alert>
         ) : null}
 
@@ -332,6 +390,8 @@ export default function ImportPage() {
   const [history, setHistory] = useCachedState<ImportPageType | null>('import.history', null);
   const [historyPage, setHistoryPage] = useCachedState('import.historyPage', 1);
   const [selectedId, setSelectedId] = useCachedState<number | null>('import.selectedId', null);
+  // The refused import whose question the user has closed.
+  const [answeredJob, setAnsweredJob] = useCachedState<string | null>('import.answeredJob', null);
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const { refresh: refreshJobs } = useActiveJobs();
@@ -360,6 +420,13 @@ export default function ImportPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [job?.status]);
 
+  const follow = (next: ImportJob) => {
+    setJob(next);
+    void refreshJobs();
+    void loadHistory(1);
+    setHistoryPage(1);
+  };
+
   const selected = history?.items.find((item) => item.id === selectedId) ?? null;
 
   return (
@@ -371,16 +438,15 @@ export default function ImportPage() {
       />
 
       <div className="rt-grid rt-grid-2" style={{ alignItems: 'start' }}>
-        <UploadPanel
-          onStarted={(next) => {
-            setJob(next);
-            void refreshJobs();
-            void loadHistory(1);
-            setHistoryPage(1);
-          }}
-        />
-        <JobPanel job={job} onDismiss={() => setJob(null)} />
+        <UploadPanel onStarted={follow} />
+        <JobPanel job={job} onDismiss={() => setJob(null)} onReview={() => setAnsweredJob(null)} />
       </div>
+      <RemovalDialog
+        job={job}
+        opened={job !== null && job.id !== answeredJob}
+        onClose={() => setAnsweredJob(job?.id ?? null)}
+        onStarted={follow}
+      />
 
       <Panel
         title={

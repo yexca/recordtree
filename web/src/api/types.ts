@@ -175,6 +175,13 @@ export interface Job {
   output_tail: string;
   result: ImportResult | DownloadExecutionResult | Record<string, unknown> | null;
   error: string | null;
+  /** Set when an import was refused because of the records it would remove. */
+  large_removal?: LargeRemoval;
+}
+
+export interface LargeRemoval {
+  removed: number;
+  active: number;
 }
 
 export type ImportJob = Job & {

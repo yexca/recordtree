@@ -154,8 +154,13 @@ func (p *Program) confirm(ctx context.Context, plan *domain.DownloadPlan) (bool,
 	}); err != nil {
 		return false, err
 	}
+	return p.askYesNo(ctx, "Continue with download?")
+}
+
+// askYesNo asks until the user answers. An empty answer is a no.
+func (p *Program) askYesNo(ctx context.Context, question string) (bool, error) {
 	for {
-		answer, err := p.ask(ctx, "Continue with download? [y/N]: ")
+		answer, err := p.ask(ctx, question+" [y/N]: ")
 		if err != nil {
 			return false, err
 		}

@@ -29,7 +29,7 @@ The sidebar groups pages into Overview, Library, Transfers, and System. Running 
 - Platforms: a searchable directory (by name or ID) with a workspace for the selected entry: coverage, a filterable record list, and inline record detail. Records without a platform are not listed here; find them through Records or Actors.
 - Record detail: metadata, active links with checkboxes, file names and copy buttons, and the download panel. It opens as a drawer from Records; the drawer's expand button opens the full page.
 - Downloads: live MEGAcmd output for active jobs, plus history filtered by status. Select a row to open its files, output log, and resume action.
-- Import: upload the Excel export, follow background progress, and open any past import to see its row errors. Each import syncs the library to the workbook, as described in [Import Data](cli.md#import-data).
+- Import: upload the Excel export, follow background progress, and open any past import to see its row errors. Each import syncs the library to the workbook, as described in [Import Data](cli.md#import-data). An import that would remove more than 10% of the records changes nothing until you agree to it in a dialog that shows the number.
 - Settings: download concurrency, folder template (with a live example path), disk-space safety limits, `.par2` default, and the MEGAcmd account.
 - Maintenance: local health checks, database tools (backup, integrity, orphans, analyze, vacuum), backups, and an on-demand MEGAcmd check.
 

@@ -196,4 +196,7 @@ export const api = {
   jobs: (query: { kind?: 'import' | 'download'; active?: boolean }) =>
     request<Job[]>(`/api/jobs${params(query)}`),
   job: (jobId: string) => request<Job>(`/api/jobs/${encodeURIComponent(jobId)}`),
+  /** Repeats a refused import with the removal of the missing records allowed. */
+  allowRemoval: (jobId: string) =>
+    request<JobCreateResponse>(`/api/jobs/${encodeURIComponent(jobId)}/allow-removal`, { method: 'POST' }),
 };

@@ -97,7 +97,7 @@ func (e *Environment) Script(replies map[string]megatest.Reply) {
 }
 
 // Link returns the MEGA link of a file of the sample. Files are numbered from 1.
-func Link(number int) string { return fmt.Sprint("https://example.invalid/d/", number) }
+func Link(number int) string { return fmt.Sprint("https://example.invalid/file/", number) }
 
 // Record is one row of a workbook. Files hold the links from FirstFile on.
 type Record struct {
@@ -115,6 +115,16 @@ func Sample() []Record {
 		{"alpha", "2026-02-01", "Beta [draft] title", "niconico", 5, []string{"zip", "txt"}},
 		{"夜空みらい", "2025-12-31", "年末の雑談", "", 7, []string{"mp4", "m4a"}},
 	}
+}
+
+// Larger returns the sample with more records behind it, so that an import can leave one out without
+// being refused.
+func Larger() []Record {
+	records := Sample()
+	for i := range 10 {
+		records = append(records, Record{"Other actor", fmt.Sprintf("2024-05-%02d", i+1), fmt.Sprint("Other title ", i), "YouTube", 40 + i, []string{"mp4"}})
+	}
+	return records
 }
 
 // WriteWorkbook writes the export of a library to a file of the working directory and returns its

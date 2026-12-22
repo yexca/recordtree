@@ -33,6 +33,8 @@ Without a path, `recordtree import` opens a file picker. Where no picker can ope
 
 Each import makes the library match the workbook: new rows are added, edited rows are updated, and records the workbook no longer lists are hidden. Download status belongs to each MEGA link, so it survives edits to a row and comes back with a record that reappears in a later workbook. [Import Synchronization](../maintainer-guide/data-contract.md#import-synchronization) has the exact rules.
 
+When a workbook leaves out more than 10% of the records in the library, the import stops, shows how many, and asks whether to remove them. It changes nothing until you agree. For an import that nobody watches, `--allow-removal` agrees in advance; without it, such an import ends with exit code 10.
+
 ## Search And Inspect
 
 ```bash

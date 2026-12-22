@@ -64,6 +64,19 @@ type Job struct {
 	OutputTail string  `json:"output_tail"`
 	Result     any     `json:"result"` // What the work returned.
 	Error      *string `json:"error"`
+	// LargeRemoval is set when an import was refused because of what it would remove.
+	LargeRemoval *LargeRemoval `json:"large_removal,omitzero"`
+}
+
+// LargeRemoval tells how many of the active records an import would remove.
+type LargeRemoval struct {
+	Removed int64 `json:"removed"`
+	Active  int64 `json:"active"`
+}
+
+// ImportTarget is the Target of an import.
+type ImportTarget struct {
+	SourcePath string `json:"source_path"`
 }
 
 // Event is something that happened to a job.
@@ -159,9 +172,7 @@ func (m *Manager) SetMaxDownloads(maxDownloads int64) error {
 // StartImport queues the import of a file. After Shutdown it returns ErrShutdown, like the other
 // Start methods.
 func (m *Manager) StartImport(sourcePath string, work ImportWork) (Job, error) {
-	target := struct {
-		SourcePath string `json:"source_path"`
-	}{sourcePath}
+	target := ImportTarget{sourcePath}
 	j := &job{Job: Job{Kind: Import, Target: target, Options: struct{}{}}}
 	j.work = func(ctx context.Context) (outcome, error) {
 		result, err := work(ctx, func(progress domain.ImportProgress) { m.recordProgress(j, progress) })
@@ -274,9 +285,13 @@ func (m *Manager) finish(j *job, result outcome, err error) {
 		if m.closed && errors.Is(err, context.Canceled) {
 			j.Error = new(ErrShutdown.Error())
 		}
+		if refused, ok := errors.AsType[*domain.LargeRemovalError](err); ok {
+			j.LargeRemoval = &LargeRemoval{Removed: refused.Removed, Active: refused.Active}
+		}
 		j.record(FailedEvent, struct {
-			Error string `json:"error"`
-		}{*j.Error})
+			Error        string        `json:"error"`
+			LargeRemoval *LargeRemoval `json:"large_removal,omitzero"`
+		}{*j.Error, j.LargeRemoval})
 	case result.failed:
 		j.Status, j.Error, j.Result = Failed, &result.reason, result.result
 		j.record(FailedEvent, struct {

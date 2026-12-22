@@ -159,6 +159,10 @@ func (s *server) addJobRoutes() {
 		return func(context.Context) (any, error) { return s.jobs.Get(id) }
 	})
 	s.mux.HandleFunc("GET /api/jobs/{job_id}/events", s.streamEvents)
+	s.handle("POST /api/jobs/{job_id}/allow-removal", func(in *input) action {
+		id := in.request.PathValue("job_id")
+		return func(context.Context) (any, error) { return s.allowRemoval(id) }
+	})
 }
 
 func (s *server) addSettingsRoutes() {

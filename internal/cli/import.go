@@ -14,57 +14,84 @@ import (
 	"github.com/ncruces/zenity"
 	"github.com/spf13/cobra"
 
+	"github.com/yexca/recordtree/internal/app"
 	"github.com/yexca/recordtree/internal/domain"
 	"github.com/yexca/recordtree/internal/importer"
 )
 
 func (p *Program) importCommand() *cobra.Command {
-	return &cobra.Command{
+	command := &cobra.Command{
 		Use:   "import [path]",
 		Short: "Import a Record Tree workbook as the complete current library.",
 		Long: "Import a Record Tree workbook as the complete current library.\n\n" +
 			"Without a path, a file picker opens, or you are asked for the full path.",
 		Args: cobra.MaximumNArgs(1),
-		RunE: func(command *cobra.Command, arguments []string) error {
-			path := slices.Concat(arguments, []string{""})[0]
-			if len(arguments) == 0 {
-				var err error
-				if path, err = p.chooseFile(command.Context()); err != nil {
-					return err
-				}
-			}
-			progress := &progressLine{out: p.Stderr, width: terminalWidth(p.Stderr)}
-			result, err := p.app.Import(command.Context(), path, progress.show)
-			progress.clear()
-			if err != nil {
+	}
+	allowRemoval := command.Flags().Bool("allow-removal", false, "Do not ask when the workbook leaves out many records of the library")
+	command.RunE = func(command *cobra.Command, arguments []string) error {
+		path := slices.Concat(arguments, []string{""})[0]
+		if len(arguments) == 0 {
+			var err error
+			if path, err = p.chooseFile(command.Context()); err != nil {
 				return err
 			}
-			rows := [][]string{
-				{"Import ID", fmt.Sprint(result.ImportID)},
-				{"Source", result.SourcePath},
-				{"Status", result.Status},
-				{"Total rows", fmt.Sprint(result.Stats.TotalRows)},
-				{"Inserted groups", fmt.Sprint(result.Stats.InsertedGroups)},
-				{"Updated groups", fmt.Sprint(result.Stats.UpdatedGroups)},
-				{"Unchanged groups", fmt.Sprint(result.Stats.UnchangedGroups)},
-				{"Removed groups", fmt.Sprint(result.Stats.RemovedGroups)},
-				{"Link sets changed", fmt.Sprint(result.Stats.LinkSetsChanged)},
-				{"Inserted links", fmt.Sprint(result.Stats.InsertedLinks)},
-				{"Removed links", fmt.Sprint(result.Stats.RemovedLinks)},
-				{"Errors", fmt.Sprint(result.Stats.ErrorCount)},
-			}
-			if result.ErrorCSVPath != nil {
-				rows = append(rows, []string{"Error CSV", *result.ErrorCSVPath})
-			}
-			if len(result.ExtraColumns) > 0 {
-				rows = append(rows, []string{"Extra columns", strings.Join(result.ExtraColumns, ", ")})
-			}
-			if result.Notes != nil && *result.Notes != "" {
-				rows = append(rows, []string{"Notes", *result.Notes})
-			}
-			return p.table("Import summary", []string{"Item", "Value"}, rows)
-		},
+		}
+		result, err := p.importFile(command.Context(), path, *allowRemoval)
+		if err != nil {
+			return err
+		}
+		return p.importSummary(result)
 	}
+	return command
+}
+
+// importFile imports a workbook. When it leaves out many records, the user decides.
+func (p *Program) importFile(ctx context.Context, path string, allowRemoval bool) (domain.ImportResult, error) {
+	progress := &progressLine{out: p.Stderr, width: terminalWidth(p.Stderr)}
+	result, err := p.app.Import(ctx, path, app.ImportOptions{AllowLargeRemoval: allowRemoval, Progress: progress.show})
+	progress.clear()
+	if _, refused := errors.AsType[*domain.LargeRemovalError](err); !refused {
+		return result, err
+	}
+	code := exitCode(p.report(ctx, err))
+	allowed, err := p.askYesNo(ctx, "Import it again and allow the removal?")
+	switch {
+	case errors.Is(err, errAborted): // Nobody is there to answer.
+		fmt.Fprintln(p.Stderr, "Use --allow-removal to import it without this question.")
+		return result, code
+	case err != nil:
+		return result, err
+	case !allowed:
+		return result, code
+	}
+	return p.importFile(ctx, path, true)
+}
+
+func (p *Program) importSummary(result domain.ImportResult) error {
+	rows := [][]string{
+		{"Import ID", fmt.Sprint(result.ImportID)},
+		{"Source", result.SourcePath},
+		{"Status", result.Status},
+		{"Total rows", fmt.Sprint(result.Stats.TotalRows)},
+		{"Inserted groups", fmt.Sprint(result.Stats.InsertedGroups)},
+		{"Updated groups", fmt.Sprint(result.Stats.UpdatedGroups)},
+		{"Unchanged groups", fmt.Sprint(result.Stats.UnchangedGroups)},
+		{"Removed groups", fmt.Sprint(result.Stats.RemovedGroups)},
+		{"Link sets changed", fmt.Sprint(result.Stats.LinkSetsChanged)},
+		{"Inserted links", fmt.Sprint(result.Stats.InsertedLinks)},
+		{"Removed links", fmt.Sprint(result.Stats.RemovedLinks)},
+		{"Errors", fmt.Sprint(result.Stats.ErrorCount)},
+	}
+	if result.ErrorCSVPath != nil {
+		rows = append(rows, []string{"Error CSV", *result.ErrorCSVPath})
+	}
+	if len(result.ExtraColumns) > 0 {
+		rows = append(rows, []string{"Extra columns", strings.Join(result.ExtraColumns, ", ")})
+	}
+	if result.Notes != nil && *result.Notes != "" {
+		rows = append(rows, []string{"Notes", *result.Notes})
+	}
+	return p.table("Import summary", []string{"Item", "Value"}, rows)
 }
 
 // chooseFile lets the user pick the workbook, or type its path where no picker can open.

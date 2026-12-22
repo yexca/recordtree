@@ -43,6 +43,11 @@ type api struct {
 
 func setup(t testing.TB) *api {
 	t.Helper()
+	return setupWith(t, apptest.Sample())
+}
+
+func setupWith(t testing.TB, records []apptest.Record) *api {
+	t.Helper()
 	e := apptest.Setup(t)
 	service := app.New()
 	t.Cleanup(func() {
@@ -50,7 +55,7 @@ func setup(t testing.TB) *api {
 			t.Error(err)
 		}
 	})
-	if _, err := service.Import(t.Context(), e.WriteWorkbook("sample.xlsx", apptest.Sample()), nil); err != nil {
+	if _, err := service.Import(t.Context(), e.WriteWorkbook("sample.xlsx", records), app.ImportOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	manager, err := jobs.New(1)
@@ -316,6 +321,35 @@ func TestImportUploadsAWorkbook(t *testing.T) {
 	equal(t, "records", call[domain.StatsResult](a, "GET", "/api/stats", "", 200).TotalRecordGroups, int64(5))
 }
 
+func TestLargeRemovalNeedsAnApproval(t *testing.T) {
+	a := setup(t)
+	workbook, err := os.ReadFile(a.WriteWorkbook("shorter.xlsx", apptest.Sample()[1:]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, data := a.upload("shorter.xlsx", workbook)
+	var first startedJob
+	if err := json.Unmarshal(data, &first); err != nil {
+		t.Fatal(err)
+	}
+	records := func() int64 { return call[domain.StatsResult](a, "GET", "/api/stats", "", 200).TotalRecordGroups }
+
+	refused := a.job(first)
+	equal(t, "status", refused["status"], "failed")
+	equal(t, "removal", refused["large_removal"], object{"removed": 1.0, "active": 4.0})
+	equal(t, "records after the refusal", records(), int64(4))
+
+	allowed := a.job(call[startedJob](a, "POST", "/api/jobs/"+first.JobID+"/allow-removal", "", 200))
+	equal(t, "status", allowed["status"], "completed")
+	equal(t, "file", allowed["target"], refused["target"])
+	equal(t, "records after the approval", records(), int64(3))
+
+	// Only a refused import can be repeated.
+	path := "/api/jobs/" + allowed["id"].(string) + "/allow-removal"
+	equal(t, "error", call[failure](a, "POST", path, "", 400).Error, "ValidationError")
+	call[failure](a, "POST", "/api/jobs/missing/allow-removal", "", 404)
+}
+
 func TestImportRefusesOtherUploads(t *testing.T) {
 	a := setup(t)
 	// Larger than the server reads by itself after it answered.
@@ -474,7 +508,7 @@ func TestMegaAccount(t *testing.T) {
 	if strings.Contains(string(answer), "synthetic") || !strings.Contains(string(answer), `"logged_in":true`) {
 		t.Errorf("got %s", answer)
 	}
-	equal(t, "command", a.Fake.Calls()[0], []string{"login", "user@example.com", "synthetic", "--auth-code=123456"})
+	equal(t, "command", a.Fake.Calls()[0], []string{"login", "--auth-code=123456", "--", "user@example.com", "synthetic"})
 	call[domain.MegaAccountStatus](a, "POST", "/api/mega/logout", "", 200)
 }
 
@@ -550,7 +584,7 @@ func TestServeInterruptsRunningDownloads(t *testing.T) {
 	e := apptest.Setup(t)
 	service := app.New()
 	defer service.Close()
-	if _, err := service.Import(t.Context(), e.WriteWorkbook("sample.xlsx", apptest.Sample()), nil); err != nil {
+	if _, err := service.Import(t.Context(), e.WriteWorkbook("sample.xlsx", apptest.Sample()), app.ImportOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	gate := megatest.NewGate(t)

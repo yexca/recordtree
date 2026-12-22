@@ -36,6 +36,7 @@ export function mergeJobEvent<T extends Job>(job: T, event: JobEvent): T {
             : job.status,
     result: event.type === 'completed' || event.type === 'failed' ? ((data.result as T['result']) ?? job.result) : job.result,
     error: event.type === 'failed' ? String(data.error ?? 'Job failed') : job.error,
+    large_removal: event.type === 'failed' ? (data.large_removal as T['large_removal']) : job.large_removal,
   };
 }
 

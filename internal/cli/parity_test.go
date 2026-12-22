@@ -31,9 +31,9 @@ func TestCommandsInBothImplementations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := setup(t)
+	e := setupWith(t, apptest.Larger())
 	e.Script(map[string]megatest.Reply{apptest.Link(1): {Stdout: "one ✓ 100%\n"}, apptest.Link(5): {Stderr: "broken\n", Exit: 9}})
-	changed := e.WriteWorkbook("changed.xlsx", append(apptest.Sample()[1:], apptest.Record{
+	changed := e.WriteWorkbook("changed.xlsx", append(apptest.Larger()[1:], apptest.Record{
 		Actor: "New actor", Date: "2026-03-01", Title: "New title", Source: "YouTube", FirstFile: 20, Files: []string{"mp4"},
 	}))
 	broken := filepath.Join(e.Dir, "notes.txt")
@@ -61,7 +61,7 @@ func TestCommandsInBothImplementations(t *testing.T) {
 	commands = append(commands,
 		commandLine{Args: []string{"import", broken}}, commandLine{Args: []string{"import"}}, commandLine{Args: []string{"import"}, Input: "\n\n\"" + broken + "\"\n"},
 		commandLine{Args: []string{"import"}, Input: "\n " + changed + " \n"}, commandLine{Args: []string{"import", changed}},
-		commandLine{Args: []string{"stats"}}, commandLine{Args: []string{"info", "5"}},
+		commandLine{Args: []string{"stats"}}, commandLine{Args: []string{"info", "15"}},
 		commandLine{Args: []string{"download", "2"}}, commandLine{Args: []string{"download", "2"}, Input: "\n"}, commandLine{Args: []string{"download", "2"}, Input: "No\n"},
 		commandLine{Args: []string{"download", "2"}, Input: "Y\n"}, commandLine{Args: []string{"stats"}},
 	)

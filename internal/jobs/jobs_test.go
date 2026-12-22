@@ -312,6 +312,20 @@ func TestJobJSON(t *testing.T) {
 			{"index":4,"type":"failed","created_at":"*","data":{"error":"bad workbook"}}],
 			"output_tail":"","result":null,"error":"bad workbook"}`)
 
+		refused := submitted(t)(manager.StartImport("a.xlsx", func(context.Context, func(domain.ImportProgress)) (domain.ImportResult, error) {
+			return domain.ImportResult{}, fmt.Errorf("import: %w", &domain.LargeRemovalError{Removed: 3, Active: 4})
+		}))
+		synctest.Wait()
+		job, err := manager.Get(refused)
+		if err != nil {
+			t.Fatal(err)
+		}
+		equal(t, "removal", job.LargeRemoval, &LargeRemoval{Removed: 3, Active: 4})
+		last, err := json.Marshal(job.Events[len(job.Events)-1].Data)
+		if err != nil || !strings.HasSuffix(string(last), `,"large_removal":{"removed":3,"active":4}}`) {
+			t.Errorf("last event is %s, %v", last, err)
+		}
+
 		target, options := map[string]string{"record_id_or_key": "1"}, map[string]bool{"include_par2": true}
 		const result = `{"download_id":1,"record_group_id":2,"status":"completed","completed":1,"failed":0,"output_dir":"out","message":null}`
 		downloaded := submitted(t)(manager.StartDownload(target, options, func(_ context.Context, output func(string)) (domain.DownloadExecutionResult, error) {

@@ -38,7 +38,7 @@ func newTestApp(t testing.TB) *App {
 func setup(t testing.TB) (*apptest.Environment, *App) {
 	t.Helper()
 	e, a := apptest.Setup(t), newTestApp(t)
-	if _, err := a.Import(t.Context(), e.WriteWorkbook("sample.xlsx", apptest.Sample()), nil); err != nil {
+	if _, err := a.Import(t.Context(), e.WriteWorkbook("sample.xlsx", apptest.Sample()), ImportOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	return e, a
@@ -207,7 +207,7 @@ func TestAnotherDatabaseInTheConfigurationIsUsed(t *testing.T) {
 
 func TestImportRefusesAWrongPathBeforeItCreatesALibrary(t *testing.T) {
 	e, a := apptest.Setup(t), newTestApp(t)
-	_, err := a.Import(t.Context(), filepath.Join(e.Dir, "missing.xlsx"), nil)
+	_, err := a.Import(t.Context(), filepath.Join(e.Dir, "missing.xlsx"), ImportOptions{})
 	wantError[*domain.NotFoundError](t, err, "missing.xlsx")
 	if exists(filepath.Join(e.Dir, "config", "recordtree.sqlite3")) {
 		t.Error("a library was created")
