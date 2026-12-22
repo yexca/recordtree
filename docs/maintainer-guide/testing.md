@@ -49,7 +49,15 @@ Mock `subprocess.run`, `recordtree.mega.check_login`, or `recordtree.mega.downlo
 
 The Go tests start real processes: `internal/mega/megatest` builds a small fake MEGAcmd and installs it in a temporary folder, on Windows behind the same batch files as the real one. A test tells the fake what to print, how to exit, and when to wait. Configure the absolute paths of the fake, so that a test never finds an installed MEGAcmd on `PATH`.
 
-`make go-parity` runs one download scenario with the Python and the Go code against that fake and compares the recorded rows, results, logs, and jobs.
+## Comparison of Both Implementations
+
+`make go-parity` gives the Python and the Go code the same synthetic input and compares what they do:
+
+- one download scenario against the fake MEGAcmd, by its recorded rows, results, logs, and jobs;
+- one list of API requests, valid and invalid, by status and JSON (`internal/httpapi/parity_test.go`). The test fails when the list misses a route of the Python API;
+- one list of command lines, by exit code and the words of the output (`internal/cli/parity_test.go`).
+
+Times, random ids, and folder names are replaced before the comparison. Add a request or command line there when its behavior changes in both implementations. An intended difference belongs in a Go test instead.
 
 ## Backup Guidance
 

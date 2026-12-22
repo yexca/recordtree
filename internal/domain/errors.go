@@ -81,3 +81,15 @@ type ImportRowError struct {
 
 func (e *ImportRowError) Error() string { return e.Message }
 func (e *ImportRowError) userError()    {}
+
+// DatabaseBusyError means that another process is writing to the database, so that an action could
+// not start. Nothing has changed, and the same action can succeed later.
+type DatabaseBusyError struct {
+	Err error // Cause.
+}
+
+func (e *DatabaseBusyError) Error() string {
+	return "Another RecordTree process is using the database. Try again when it has finished."
+}
+func (e *DatabaseBusyError) Unwrap() error { return e.Err }
+func (e *DatabaseBusyError) userError()    {}

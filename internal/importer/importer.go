@@ -77,6 +77,13 @@ func Import(
 	return result, nil
 }
 
+// CheckSource returns the error with which Import refuses a file that does not exist or has another
+// extension, so that a caller can ask before it prepares the database.
+func CheckSource(path string) error {
+	_, _, err := checkSource(path)
+	return err
+}
+
 // checkSource returns the absolute path and the size of a file to import.
 func checkSource(path string) (string, int64, error) {
 	path, err := config.ResolvePath(".", path)

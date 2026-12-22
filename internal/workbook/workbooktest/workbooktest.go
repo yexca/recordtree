@@ -17,6 +17,10 @@ const (
 	officeNamespace = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 	relationships   = `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
 		`<Relationship Id="rId1" Type="` + officeNamespace + `/%s" Target="%s"/></Relationships>`
+	contentTypes = `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">` +
+		`<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>` +
+		`<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>` +
+		`<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>`
 )
 
 // WriteRows creates a workbook with one sheet. A cell is a string, an integer, a boolean, or nil
@@ -61,7 +65,8 @@ func WriteRowsDeclaring(t testing.TB, path, dimension string, rows ...[]any) {
 		sheet.WriteString("</row>")
 	}
 	Write(t, path, map[string]string{
-		"_rels/.rels": fmt.Sprintf(relationships, "officeDocument", "xl/workbook.xml"),
+		"[Content_Types].xml": contentTypes, // Python needs it.
+		"_rels/.rels":         fmt.Sprintf(relationships, "officeDocument", "xl/workbook.xml"),
 		"xl/workbook.xml": `<workbook xmlns="` + mainNamespace + `" xmlns:r="` + officeNamespace +
 			`"><sheets><sheet name="Data" sheetId="1" r:id="rId1"/></sheets></workbook>`,
 		"xl/_rels/workbook.xml.rels": fmt.Sprintf(relationships, "worksheet", "worksheets/sheet1.xml"),
