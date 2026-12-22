@@ -10,6 +10,7 @@ cache/
 dev_documents/
 real_test/
 config/
+!/internal/config/
 .env
 env/
 downloads/
