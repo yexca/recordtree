@@ -1,6 +1,7 @@
 package megatest
 
 import (
+	"bufio"
 	"encoding/json/v2"
 	"fmt"
 	"net"
@@ -14,15 +15,17 @@ import (
 const (
 	scriptFile = "script.json"
 	callsFile  = "calls.jsonl"
+	serverFile = "server.txt" // Address of a TransferServer.
 	serverName = "MEGAcmdServer"
 )
 
 // Script says what the fake commands do. A command without an entry succeeds silently.
 type Script struct {
-	Whoami Reply            `json:"whoami"`
-	Login  Reply            `json:"login"`
-	Logout Reply            `json:"logout"`
-	Get    map[string]Reply `json:"get"` // By link.
+	Whoami    Reply            `json:"whoami"`
+	Login     Reply            `json:"login"`
+	Logout    Reply            `json:"logout"`
+	Transfers Reply            `json:"transfers"`
+	Get       map[string]Reply `json:"get"` // By link.
 }
 
 // Reply is what one command does, in the order of the fields.
@@ -66,11 +69,15 @@ func Program() {
 
 	line, err := json.Marshal(call{verb, arguments})
 	check(err)
+	line = append(line, '\n')
 	calls, err := os.OpenFile(filepath.Join(directory, callsFile), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o666)
 	check(err)
-	_, err = calls.Write(append(line, '\n'))
+	_, err = calls.Write(line)
 	check(err)
 	check(calls.Close())
+	if address, err := os.ReadFile(filepath.Join(directory, serverFile)); err == nil {
+		askServer(string(address), line) // Returns when the script decides.
+	}
 
 	reply := readReply(directory, verb, arguments)
 	os.Stdout.WriteString(reply.Stdout)
@@ -109,11 +116,51 @@ func readReply(directory, verb string, arguments []string) Reply {
 		return script.Login
 	case "logout":
 		return script.Logout
+	case "transfers":
+		return script.Transfers
 	case "get":
-		return script.Get[arguments[0]]
+		return script.Get[positional(arguments)[0]]
 	default:
 		check(fmt.Errorf("unknown verb %q", verb))
 		return Reply{}
+	}
+}
+
+// positional returns the arguments that are not options, as MEGAcmd reads them: the ones after "--",
+// and before it those without a "-" in front.
+func positional(arguments []string) []string {
+	var words []string
+	for i, argument := range arguments {
+		if argument == "--" {
+			return append(words, arguments[i+1:]...)
+		}
+		if !strings.HasPrefix(argument, "-") {
+			words = append(words, argument)
+		}
+	}
+	return words
+}
+
+// askServer sends a command to a server, prints its answers, and exits when the command is done.
+func askServer(address string, command []byte) {
+	connection, err := net.Dial("tcp", address)
+	check(err)
+	defer connection.Close()
+	_, err = connection.Write(command)
+	check(err)
+	for reader := bufio.NewReader(connection); ; {
+		line, err := reader.ReadBytes('\n')
+		check(err)
+		var answer response
+		check(json.Unmarshal(line, &answer))
+		if answer.Script {
+			return
+		}
+		os.Stdout.WriteString(answer.Stdout)
+		os.Stderr.WriteString(answer.Stderr)
+		if answer.Exit != nil {
+			os.Exit(*answer.Exit)
+		}
 	}
 }
 

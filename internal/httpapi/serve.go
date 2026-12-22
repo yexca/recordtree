@@ -15,9 +15,9 @@ import (
 	"github.com/yexca/recordtree/internal/jobs"
 )
 
-// stopTime is how long running work gets to end. Docker kills a container 10 seconds after it told
-// it to stop.
-const stopTime = 8 * time.Second
+// stopTime is how long running work gets to end. Stopping a transfer in MEGAcmd takes up to about
+// 12 seconds. A container needs a longer grace period than this; Docker's default is 10 seconds.
+const stopTime = 15 * time.Second
 
 // Serve prepares the library and answers requests on listener until ctx ends. Then it accepts no
 // more jobs, ends the running ones, which records their downloads as interrupted, and returns when

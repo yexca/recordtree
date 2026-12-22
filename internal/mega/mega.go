@@ -4,6 +4,7 @@
 package mega
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/yexca/recordtree/internal/config"
@@ -26,6 +28,8 @@ const (
 	// pipeDelay is how long the output may stay open after a command ended. On Windows MEGAcmd's
 	// server inherits the output of the command that started it and never closes it.
 	pipeDelay = 2 * time.Second
+	// endOfOptions makes MEGAcmd read the arguments after it as they are, also with a "-" in front.
+	endOfOptions = "--"
 )
 
 // FindExecutable returns the absolute path of a configured MEGAcmd command, which is a name on
@@ -58,9 +62,9 @@ func CheckLogin(ctx context.Context, megaWhoami string) (domain.MegaLoginStatus,
 // Login logs in to an account. authCode is the code of two-factor authentication, or empty. The
 // result does not contain the password.
 func Login(ctx context.Context, megaLogin, email, password, authCode string) (domain.MegaCommandResult, error) {
-	arguments := []string{email, password}
+	arguments := []string{endOfOptions, email, password}
 	if authCode != "" {
-		arguments = append(arguments, "--auth-code="+authCode)
+		arguments = append([]string{"--auth-code=" + authCode}, arguments...)
 	}
 	return run(ctx, invocation{executable: megaLogin, arguments: arguments, timeout: commandTimeout, hide: password})
 }
@@ -72,12 +76,19 @@ func Logout(ctx context.Context, megaLogout string) (domain.MegaCommandResult, e
 
 // Get downloads a link into a folder and waits as long as that takes. output receives the text
 // that MEGAcmd writes while it runs, one call at a time; it may be nil. A link that MEGAcmd would
-// not read as one link is a ValidationError.
+// not take as one public link is a ValidationError.
+//
+// Ending ctx ends mega-get, but MEGAcmd's server goes on with the transfer. Transfers stops it.
 func Get(ctx context.Context, megaGet, link, outputDir string, output func(chunk string)) (domain.MegaCommandResult, error) {
-	if err := checkLink(link); err != nil {
+	if err := CheckLink(link); err != nil {
 		return domain.MegaCommandResult{}, err
 	}
-	return run(ctx, invocation{executable: megaGet, arguments: []string{link, outputDir}, output: output})
+	if strings.Contains(outputDir, `"`) {
+		return domain.MegaCommandResult{}, &domain.ValidationError{
+			Message: "The output folder contains a double quote, which MEGAcmd cannot receive as part of a path: " + outputDir,
+		}
+	}
+	return run(ctx, invocation{executable: megaGet, arguments: []string{endOfOptions, link, outputDir}, output: output})
 }
 
 // CombineOutput joins what a command wrote to both of its outputs.
@@ -88,23 +99,33 @@ func CombineOutput(result domain.MegaCommandResult) string {
 	return result.Stdout + "\n" + result.Stderr
 }
 
-// checkLink refuses a link that changes the command it is part of. MEGAcmd joins its arguments into
-// one line and splits it again at quotes, with no way to escape one, so a quoted link could add
-// arguments such as another output folder.
-func checkLink(link string) error {
+// CheckLink refuses a link that MEGAcmd would not read as one public link. MEGAcmd joins its
+// arguments into one line and splits it again at spaces and quotes, with no way to escape them. A
+// quote could add arguments such as another output folder, and a backslash at the end would join
+// the link and the output folder. The message leaves the link out, because it contains its key.
+func CheckLink(link string) error {
+	const advice = " Correct the link in the workbook and import it again."
 	switch {
 	case strings.Contains(link, `"`):
 		return &domain.ValidationError{
-			Message: "The MEGA link contains a double quote, which MEGAcmd cannot receive as part of a link. " +
-				"Correct the link in the workbook and import it again.",
+			Message: "The MEGA link contains a double quote, which MEGAcmd cannot receive as part of a link." + advice,
 		}
-	case strings.HasPrefix(strings.TrimSpace(link), "-"):
+	case strings.ContainsFunc(link, func(char rune) bool { return char == '\\' || unicode.IsSpace(char) || unicode.IsControl(char) }):
 		return &domain.ValidationError{
-			Message: "The MEGA link starts with a hyphen, which MEGAcmd reads as an option. " +
-				"Correct the link in the workbook and import it again.",
+			Message: "The MEGA link contains a space, a backslash, or a control character, which no MEGA link has." + advice,
+		}
+	case !isPublicLink(link):
+		return &domain.ValidationError{
+			Message: "The MEGA link is not a public link, so MEGAcmd would read it as a path in the cloud drive of the signed-in account." + advice,
 		}
 	}
 	return nil
+}
+
+// isPublicLink reports whether MEGAcmd takes a value for a public link. It is MEGAcmd's own test.
+func isPublicLink(link string) bool {
+	return strings.HasPrefix(link, "http") &&
+		(strings.Contains(link, "#") || strings.Contains(link, "/file/") || strings.Contains(link, "/folder/"))
 }
 
 // invocation is one run of a MEGAcmd command.
@@ -113,6 +134,7 @@ type invocation struct {
 	arguments  []string
 	timeout    time.Duration // 0 waits without limit.
 	hide       string        // Text to remove from the result.
+	limit      int           // Length of each output in the result, in characters; 0 is outputLimit.
 	output     func(chunk string)
 }
 
@@ -145,8 +167,9 @@ func run(ctx context.Context, i invocation) (domain.MegaCommandResult, error) {
 			i.output(chunk)
 		}
 	}
+	limit := cmp.Or(i.limit, outputLimit)
 	// Keeping the length of the hidden text on top finds it even where the result is cut off.
-	keep := outputLimit + 1 + utf8.RuneCountInString(i.hide)
+	keep := limit + 1 + utf8.RuneCountInString(i.hide)
 	stdout, stderr := &textStream{forward: forward, keep: keep}, &textStream{forward: forward, keep: keep}
 	command := exec.CommandContext(limited, path, arguments...)
 	command.Stdout, command.Stderr = stdout, stderr
@@ -155,7 +178,7 @@ func run(ctx context.Context, i invocation) (domain.MegaCommandResult, error) {
 	stdout.finish()
 	stderr.finish()
 
-	result := domain.MegaCommandResult{Stdout: summarize(stdout, i.hide), Stderr: summarize(stderr, i.hide)}
+	result := domain.MegaCommandResult{Stdout: summarize(stdout, i.hide, limit), Stderr: summarize(stderr, i.hide, limit)}
 	ended := command.ProcessState != nil
 	switch {
 	case ended && command.ProcessState.Success(): // Even when ctx ended at the same moment.
@@ -167,17 +190,17 @@ func run(ctx context.Context, i invocation) (domain.MegaCommandResult, error) {
 	case ended:
 		result.ExitCode = exitCode(command.ProcessState)
 	default: // The error names the program, but not its arguments.
-		result = domain.MegaCommandResult{ExitCode: 1, Stderr: truncate(err.Error())}
+		result = domain.MegaCommandResult{ExitCode: 1, Stderr: truncate(err.Error(), limit)}
 	}
 	return result, nil
 }
 
-func summarize(stream *textStream, hide string) string {
+func summarize(stream *textStream, hide string, limit int) string {
 	text := string(stream.kept)
 	if hide != "" {
 		text = strings.ReplaceAll(text, hide, "<redacted>")
 	}
-	return truncate(text)
+	return truncate(text, limit)
 }
 
 func isFile(path string) bool {

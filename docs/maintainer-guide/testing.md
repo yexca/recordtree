@@ -47,13 +47,13 @@ MEGAcmd tests must use mocks. Automated tests should not require:
 
 Mock `subprocess.run`, `recordtree.mega.check_login`, or `recordtree.mega.download_link` depending on the layer under test. Assert subprocess arguments are lists and `shell=False`. To test the Windows batch file rules on any system, set `recordtree.mega.IS_WINDOWS`.
 
-The Go tests start real processes: `internal/mega/megatest` builds a small fake MEGAcmd and installs it in a temporary folder, on Windows behind the same batch files as the real one. A test tells the fake what to print, how to exit, and when to wait. Configure the absolute paths of the fake, so that a test never finds an installed MEGAcmd on `PATH`.
+The Go tests start real processes: `internal/mega/megatest` builds a small fake MEGAcmd and installs it in a temporary folder, on Windows behind the same batch files as the real one. A test tells the fake what to print, how to exit, and when to wait. `Fake.Serve` adds a server that keeps transfers after their command ended, writes files, and can wait for quota or stall. Configure the absolute paths of the fake, so that a test never finds an installed MEGAcmd on `PATH`.
 
 ## Comparison of Both Implementations
 
 `make go-parity` gives the Python and the Go code the same synthetic input and compares what they do:
 
-- one download scenario against the fake MEGAcmd, by its recorded rows, results, logs, and jobs;
+- one download scenario against the fake MEGAcmd, by its recorded rows, results, logs, and jobs. The calls of MEGAcmd may differ only in the `--` before the values and in the [folder for each link](architecture.md#a-folder-for-each-link);
 - one list of API requests, valid and invalid, by status and JSON (`internal/httpapi/parity_test.go`). The test fails when the list misses a route of the Python API;
 - one list of command lines, by exit code and the words of the output (`internal/cli/parity_test.go`).
 

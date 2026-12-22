@@ -80,3 +80,15 @@ When `--output` is omitted, downloads are stored under the configured downloads 
 With the default downloads root, this produces paths like `downloads/Actor Name/123/`.
 
 Each download attempt records item status in SQLite. When MEGAcmd runs, its streamed output is also written to `config/logs/downloads/download_<download_id>.log`.
+
+### Interrupted Downloads
+
+A download is recorded as interrupted, with the reason, when:
+
+- you cancel it or RecordTree stops;
+- the MEGA transfer quota is used up;
+- no data arrives for 15 minutes.
+
+RecordTree then pauses the transfer in MEGAcmd. Resume the download in the WebUI, or start it again with the same output folder, to continue the partial file. A download that starts while the quota is used up is interrupted too, so resume it when MEGA grants new quota. An actor batch ends at the first interrupted download.
+
+While a link downloads, its files are in a folder named `.recordtree-` and 16 characters inside the output folder. They move to the output folder when they are complete, and existing files stay as they are. Leave this folder in place until the download is finished. To give up an interrupted download, cancel its transfer with `mega-transfers -c <tag>` and then delete the folder; `mega-transfers` lists the tags.

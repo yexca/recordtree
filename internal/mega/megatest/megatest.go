@@ -47,6 +47,9 @@ func executableSuffix() string {
 	return ""
 }
 
+// verbs are the installed commands.
+var verbs = []string{"get", "whoami", "login", "logout", "transfers"}
+
 // Fake is a folder with fake MEGAcmd commands.
 type Fake struct {
 	Dir string
@@ -60,11 +63,11 @@ func Install(t testing.TB) *Fake {
 	fake := &Fake{Dir: t.TempDir(), t: t}
 	if runtime.GOOS == "windows" {
 		fake.AddProgram("MEGAclient")
-		for _, verb := range []string{"get", "whoami", "login", "logout"} {
+		for _, verb := range verbs {
 			fake.AddBatch("mega-"+verb+".bat", "@echo off\r\n\"%~dp0MEGAclient.exe\" "+verb+" %*\r\n")
 		}
 	} else {
-		for _, verb := range []string{"get", "whoami", "login", "logout"} {
+		for _, verb := range verbs {
 			fake.AddProgram("mega-" + verb)
 		}
 	}
@@ -109,6 +112,17 @@ func (f *Fake) AddChildren() {
 	f.AddProgram(serverName)
 	if runtime.GOOS == "windows" {
 		f.AddProgram("mega-get")
+	}
+}
+
+// Remove deletes a command, such as "mega-transfers".
+func (f *Fake) Remove(name string) {
+	f.t.Helper()
+	if runtime.GOOS == "windows" {
+		name += ".bat"
+	}
+	if err := os.Remove(filepath.Join(f.Dir, name)); err != nil {
+		f.t.Fatal(err)
 	}
 }
 
@@ -160,7 +174,7 @@ func (f *Fake) Links() []string {
 	var links []string
 	for _, call := range f.Calls() {
 		if call[0] == "get" {
-			links = append(links, call[1])
+			links = append(links, positional(call[1:])[0])
 		}
 	}
 	return links

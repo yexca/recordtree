@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yexca/recordtree/internal/config"
 	"github.com/yexca/recordtree/internal/domain"
@@ -41,7 +42,7 @@ type environment struct {
 	links    []int64
 }
 
-func url(name any) string { return fmt.Sprint("https://example.invalid/d/", name) }
+func url(name any) string { return fmt.Sprint("https://example.invalid/file/", name) }
 
 func setup(t testing.TB) *environment {
 	t.Helper()
@@ -67,6 +68,7 @@ func setup(t testing.TB) *environment {
 		t.Fatal(err)
 	}
 	e.Service = New(e.db, filepath.Join(dir, "config.toml"), e.disk)
+	e.timing.poll, e.timing.settle = 10*time.Millisecond, 50*time.Millisecond
 	e.recordID, e.links = e.addRecord("Download Actor", "Download title",
 		domain.LinkItem{MegaURL: url(1), FileType: new(".mp4"), SizeBytes: 100},
 		domain.LinkItem{MegaURL: url(2), FileType: new(".m4a"), SizeBytes: 200},
@@ -304,7 +306,10 @@ func TestDownloadRecordsMixedResults(t *testing.T) {
 	equal(t, "row", e.row(result.DownloadID), row{"failed", "7", "completed=1 failed=1", []string{
 		"completed 0 downloading\n100%\n", "failed 7 bad\n\nfailed\n",
 	}})
-	equal(t, "calls", e.fake.Calls(), [][]string{{"whoami"}, {"get", url(1), output}, {"get", url(2), output}})
+	equal(t, "calls", e.fake.Calls(), [][]string{
+		{"whoami"}, {"get", "--", url(1), linkFolder(output, url(1))}, {"get", "--", url(2), linkFolder(output, url(2))},
+	})
+	equal(t, "files", files(t, output), map[string]string{})
 	if info, err := os.Stat(output); err != nil || !info.IsDir() {
 		t.Errorf("output folder: %v", err)
 	}
@@ -407,7 +412,7 @@ func TestRefusedLinkFailsAloneAndSaysWhy(t *testing.T) {
 	equal(t, "completed", []any{result.Status, result.Completed, result.Failed}, []any{"failed", int64(1), int64(2)})
 	equal(t, "links", e.fake.Links(), []string{url("6&%PATH%^|")})
 	items := e.row(result.DownloadID).Items
-	for i, reason := range []string{"double quote", "hyphen"} {
+	for i, reason := range []string{"double quote", "cloud drive"} {
 		if !strings.HasPrefix(items[i], "failed 1 The MEGA link") || !strings.Contains(items[i], reason) || strings.Contains(items[i], "example.invalid") {
 			t.Errorf("item %d: %s", i, items[i])
 		}
@@ -467,10 +472,10 @@ func TestCancelledDownloadIsInterruptedAndResumes(t *testing.T) {
 	cancel()
 	end := <-finished
 	equal(t, "error", end.err, nil)
-	equal(t, "result", []any{end.result.Status, end.result.Completed, *end.result.Message}, []any{"interrupted", int64(1), stopped})
+	equal(t, "result", []any{end.result.Status, end.result.Completed, *end.result.Message}, []any{"interrupted", int64(1), stopped.Error()})
 	id := end.result.DownloadID
-	equal(t, "row", e.row(id), row{"interrupted", "-", stopped, []string{
-		"completed 0 -", "interrupted - " + stopped, "interrupted - " + stopped,
+	equal(t, "row", e.row(id), row{"interrupted", "-", stopped.Error(), []string{
+		"completed 0 -", "interrupted - " + stopped.Error(), "interrupted - " + stopped.Error(),
 	}})
 	items, err := e.db.ListDownloadItems(t.Context(), id)
 	if err != nil || items[1].StartedAt == nil || items[1].FinishedAt == nil || items[2].StartedAt != nil {
@@ -777,8 +782,8 @@ func TestAccount(t *testing.T) {
 		t.Error(err)
 	}
 	equal(t, "calls", e.fake.Calls(), [][]string{
-		{"login", "user@example.com", " pass word ", "--auth-code=123456"}, {"whoami"},
-		{"login", "user@example.com", "x"}, {"whoami"},
+		{"login", "--auth-code=123456", "--", "user@example.com", " pass word "}, {"whoami"},
+		{"login", "--", "user@example.com", "x"}, {"whoami"},
 		{"logout"}, {"whoami"},
 	})
 

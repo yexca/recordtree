@@ -50,6 +50,8 @@ Settings > Downloads controls the default downloads root, the folder template, t
 
 The setting is stored as `max_concurrent_downloads` under `[download]` in `config/config.toml`. Configurations without this key use the default. Manual edits take effect on server startup or when a download is submitted; use Settings to apply a change immediately to waiting jobs.
 
+A download that stops before it is finished is **interrupted**, and [resuming it](cli.md#interrupted-downloads) continues the partial file.
+
 Downloads run as background jobs. The UI streams output and polls job status, showing the last 16,384 characters of live MEGAcmd output. Each job keeps up to 256 recent events, and the server retains the 32 most recently finished jobs alongside active jobs. Download and import history remain available in the database. Completed download details expose the full persisted MEGAcmd output when a log file is available.
 
 Download output logs are written under:

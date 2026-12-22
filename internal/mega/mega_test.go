@@ -17,7 +17,7 @@ import (
 	"github.com/yexca/recordtree/internal/mega/megatest"
 )
 
-const testLink = "https://example.invalid/file"
+const testLink = "https://example.invalid/file/<id>"
 
 func TestMain(m *testing.M) { megatest.Main(m) }
 
@@ -61,7 +61,7 @@ func TestCommandsReachMEGAcmdWithTheirArguments(t *testing.T) {
 	login := must[domain.MegaLoginStatus](t)(CheckLogin(t.Context(), fake.Command("mega-whoami")))
 	equal(t, "login status", login, domain.MegaLoginStatus{LoggedIn: true, Message: "Account: test\n"})
 	result(Login(t.Context(), fake.Command("mega-login"), "user@example.com", password, "123456"))
-	result(Login(t.Context(), fake.Command("mega-login"), "user@example.com", "plain", ""))
+	result(Login(t.Context(), fake.Command("mega-login"), "user@example.com", "-plain", ""))
 	result(Logout(t.Context(), fake.Command("mega-logout")))
 	result(Get(t.Context(), fake.Command("mega-get"), link, outputDir, nil))
 	// Older links separate their parts with "!".
@@ -69,11 +69,11 @@ func TestCommandsReachMEGAcmdWithTheirArguments(t *testing.T) {
 
 	equal(t, "calls", fake.Calls(), [][]string{
 		{"whoami"},
-		{"login", "user@example.com", password, "--auth-code=123456"},
-		{"login", "user@example.com", "plain"},
+		{"login", "--auth-code=123456", "--", "user@example.com", password},
+		{"login", "--", "user@example.com", "-plain"},
 		{"logout"},
-		{"get", link, outputDir},
-		{"get", "https://example.invalid/#!id!key", outputDir},
+		{"get", "--", link, outputDir},
+		{"get", "--", "https://example.invalid/#!id!key", outputDir},
 	})
 }
 
@@ -117,10 +117,10 @@ func TestLoginResultHidesThePassword(t *testing.T) {
 func TestGetStreamsOutput(t *testing.T) {
 	t.Parallel()
 	fake := megatest.Install(t)
-	long := strings.Repeat("x", 64*1024)
+	long, longLink := strings.Repeat("x", 64*1024), testLink+"-long"
 	fake.SetScript(megatest.Script{Get: map[string]megatest.Reply{
 		testLink: {Stdout: "downloading 图书\r100%\r\ndone", Stderr: "warning\n", Raw: []byte{' ', 0xe4, 0xbd}},
-		"long":   {Stdout: long + "\r100%\n"},
+		longLink: {Stdout: long + "\r100%\n"},
 	}})
 	var chunks []string
 	collect := func(chunk string) { chunks = append(chunks, chunk) }
@@ -132,7 +132,7 @@ func TestGetStreamsOutput(t *testing.T) {
 	equal(t, "chunks", chunks, []string{"downloading 图书\n", "100%\n", "done \ufffd"})
 
 	chunks = nil
-	result = must[domain.MegaCommandResult](t)(Get(t.Context(), fake.Command("mega-get"), "long", t.TempDir(), collect))
+	result = must[domain.MegaCommandResult](t)(Get(t.Context(), fake.Command("mega-get"), longLink, t.TempDir(), collect))
 	equal(t, "text", strings.Join(chunks, ""), long+"\n100%\n")
 	equal(t, "number of chunks", len(chunks), 16+2)
 	for _, chunk := range chunks {
@@ -170,21 +170,91 @@ func TestTextStreamDecodesAnyDivisionOfTheBytes(t *testing.T) {
 	}
 }
 
-func TestGetRefusesLinksThatChangeTheCommand(t *testing.T) {
+func TestGetRefusesWhatIsNotOnePublicLink(t *testing.T) {
 	t.Parallel()
 	fake := megatest.Install(t)
 	for link, message := range map[string]string{
 		`https://example.invalid/secret" other-folder --password=`: "double quote",
-		`"`:            "double quote",
-		"--secret":     "hyphen",
-		" -secret=1":   "hyphen",
-		"-\u00a0x":     "hyphen",
-		"\t--secret\n": "hyphen",
+		`"`: "double quote",
+		// The space or the backslash would join or split the arguments.
+		" https://example.invalid/file/secret":        "a space",
+		"https://example.invalid/file/secret /folder": "a space",
+		"https://example.invalid/file/secret\u00a0":   "a space",
+		"https://example.invalid/file/secret\n":       "a space",
+		"https://example.invalid/file/secret\x00":     "a space",
+		`https://example.invalid/file/secret\`:        "a backslash",
+		// MEGAcmd would download these from the account.
+		"":                                    "cloud drive",
+		"/secret/#":                           "cloud drive",
+		"secret/file/x":                       "cloud drive",
+		"--secret":                            "cloud drive",
+		"HTTPS://example.invalid/file/secret": "cloud drive",
+		"https://example.invalid/secret":      "cloud drive",
 	} {
 		_, err := Get(t.Context(), fake.Command("mega-get"), link, t.TempDir(), nil)
 		wantError[*domain.ValidationError](t, err, message)
 	}
+	_, err := Get(t.Context(), fake.Command("mega-get"), testLink, `a" --password=b`, nil)
+	wantError[*domain.ValidationError](t, err, "output folder")
 	equal(t, "calls", fake.Calls(), [][]string(nil))
+}
+
+func TestTransfers(t *testing.T) {
+	t.Parallel()
+	fake := megatest.Install(t)
+	transfers := must[*Transfers](t)(FindTransfers(fake.Command("mega-get")))
+	list := func() ([]Transfer, bool) {
+		t.Helper()
+		transfers, quota, err := transfers.List(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return transfers, quota
+	}
+
+	fake.SetScript(megatest.Script{Transfers: megatest.Reply{
+		Stdout: "DOWNLOADS ARE PAUSED\nTAG:STATE:PROGRESS:DESTINYPATH\n" +
+			"12:ACTIVE:12.34% of    1.20 GB:\\\\?\\C:\\图书\\a: b.zip\r\n7:PAUSED:----% of       0 B:/data/x/.zip\n",
+		Stderr: "|  Transfer quota exceeded. You can't continue  |\n",
+	}})
+	found, quota := list()
+	equal(t, "transfers", found, []Transfer{
+		{tag: "12", Progress: "12.34% of 1.20 GB", Destination: `\\?\C:\图书\a: b.zip`},
+		{tag: "7", Paused: true, Progress: "----% of 0 B", Destination: "/data/x/.zip"},
+	})
+	equal(t, "quota", quota, true)
+
+	fake.SetScript(megatest.Script{Transfers: megatest.Reply{Stdout: "\n"}})
+	none, quota := list()
+	equal(t, "transfers", none, []Transfer(nil))
+	equal(t, "quota", quota, false)
+
+	fake.Calls()
+	fake.SetScript(megatest.Script{Transfers: megatest.Reply{Exit: 53}}) // One of them has ended.
+	equal(t, "pause", transfers.Pause(t.Context(), found), nil)
+	equal(t, "resume", transfers.Resume(t.Context(), found[:1]), nil)
+	equal(t, "change nothing", transfers.Pause(t.Context(), nil), nil)
+	equal(t, "calls", fake.Calls(), [][]string{{"transfers", "-p", "12", "7"}, {"transfers", "-r", "12"}})
+
+	fake.SetScript(megatest.Script{Transfers: megatest.Reply{Stderr: "unknown option\n", Exit: 51}})
+	_, _, err := transfers.List(t.Context())
+	wantError[*domain.ExternalToolError](t, err, "mega-transfers failed: unknown option")
+	wantError[*domain.ExternalToolError](t, transfers.Pause(t.Context(), found), "mega-transfers failed: unknown option")
+
+	fake.Remove("mega-transfers")
+	_, err = FindTransfers(fake.Command("mega-get"))
+	wantError[*domain.ExternalToolError](t, err, "MEGAcmd executable not found: "+fake.Command("mega-transfers"))
+}
+
+func TestFindProgress(t *testing.T) {
+	t.Parallel()
+	for text, want := range map[string]string{
+		"TRANSFERRING ||###.....||(12/34 MB:  35.29 %) ":                    "(12/34 MB:  35.29 %)",
+		"||(0/9 KB:   0.00 %) \nTRANSFERRING ||######||(9/9 KB: 100.00 %) ": "(9/9 KB: 100.00 %)",
+		"Download finished: /out/a (1/2 MB).zip":                            "",
+	} {
+		equal(t, text, FindProgress(text), want)
+	}
 }
 
 func TestWindowsCommand(t *testing.T) {
@@ -197,6 +267,7 @@ func TestWindowsCommand(t *testing.T) {
 	t.Run("runs the client of a MEGAcmd wrapper", func(t *testing.T) {
 		for name, verb := range map[string]string{
 			"mega-get.bat": "get", "mega-whoami.BAT": "whoami", "Mega-Login.bat": "login", "mega-logout.bat. ": "logout",
+			"mega-transfers.bat": "transfers",
 		} {
 			path, arguments, err := windowsCommand(filepath.Join(fake.Dir, name), unsafeArguments)
 			equal(t, "program", path, client)
@@ -283,7 +354,7 @@ func TestCommandThatDoesNotStartIsAFailedCommand(t *testing.T) {
 	t.Parallel()
 	fake := megatest.Install(t)
 	program := fake.AddBatch("broken.exe", "not a program")
-	result := must[domain.MegaCommandResult](t)(Get(t.Context(), program, "https://example.invalid/secret", t.TempDir(), nil))
+	result := must[domain.MegaCommandResult](t)(Get(t.Context(), program, "https://example.invalid/file/secret", t.TempDir(), nil))
 	if result.ExitCode != 1 || result.Stdout != "" || !strings.Contains(result.Stderr, "broken.exe") || strings.Contains(result.Stderr, "secret") {
 		t.Errorf("got %+v", result)
 	}
