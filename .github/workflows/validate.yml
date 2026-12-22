@@ -19,8 +19,6 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - name: Set up Python
-        uses: ./.github/actions/setup-python
       - name: Set up Node
         uses: ./.github/actions/setup-node
         with:
@@ -32,22 +30,8 @@ jobs:
         with:
           go-version: stable
           cache: false
-      - name: Run lint, script tests, and workflow lint
+      - name: Run script tests and workflow lint
         run: make ci-style
-
-  python:
-    name: Python
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-      - name: Set up Python
-        uses: ./.github/actions/setup-python
-      - name: Run Python tests
-        run: make ci-python
 
   go:
     name: Go
@@ -96,7 +80,7 @@ jobs:
   gate:
     name: Gate
     if: always()
-    needs: [style, python, go, web, docker]
+    needs: [style, go, web, docker]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

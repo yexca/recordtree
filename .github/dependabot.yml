@@ -1,7 +1,6 @@
-# Toolchain majors (Python, Node) are pinned in .python-version, .nvmrc, and
-# the Dockerfile stages; upgrade them by hand in one change. Python packages
-# keep the unpinned ranges in pyproject.toml; Dependabot updates the versions
-# that uv.lock pins.
+# Toolchain versions are pinned by hand: Go in go.mod and Node in .nvmrc, both
+# also in the stages of Dockerfile and Dockerfile.dev. Upgrade each of them in
+# one change.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -31,7 +30,7 @@ updates:
     commit-message:
       prefix: chore(docker)
     ignore:
-      - dependency-name: python
+      - dependency-name: golang
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
       - dependency-name: node
         update-types: ["version-update:semver-major"]
@@ -56,7 +55,7 @@ updates:
       npm-minor-and-patch:
         update-types: [minor, patch]
 
-  - package-ecosystem: uv
+  - package-ecosystem: gomod
     directory: /
     schedule:
       interval: weekly
@@ -66,5 +65,5 @@ updates:
     commit-message:
       prefix: chore(deps)
     groups:
-      python-minor-and-patch:
+      go-minor-and-patch:
         update-types: [minor, patch]
