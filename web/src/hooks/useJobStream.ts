@@ -1,4 +1,4 @@
-import { Dispatch, SetStateAction, useEffect } from 'react';
+import { Dispatch, SetStateAction, useEffect, useEffectEvent } from 'react';
 import { api } from '../api/client';
 import type { Job, JobEvent, JobStatus } from '../api/types';
 import { errorMessage } from '../lib/format';
@@ -48,6 +48,9 @@ export function useJobStream<T extends Job>(job: T | null, setJob: Dispatch<SetS
   const jobId = job?.id ?? null;
   const active = job ? !isTerminal(job.status) : false;
 
+  // The stream is keyed by job identity and liveness; event merges must not reconnect it.
+  const lastEventIndex = useEffectEvent(() => job?.events.at(-1)?.index ?? 0);
+
   useEffect(() => {
     if (!jobId || !active) return;
     let cancelled = false;
@@ -55,8 +58,7 @@ export function useJobStream<T extends Job>(job: T | null, setJob: Dispatch<SetS
     const update = (apply: (current: T) => T) =>
       setJob((current) => (current && current.id === jobId ? apply(current) : current));
 
-    const after = job?.events.at(-1)?.index ?? 0;
-    const source = new EventSource(`/api/jobs/${encodeURIComponent(jobId)}/events?after=${after}`);
+    const source = new EventSource(`/api/jobs/${encodeURIComponent(jobId)}/events?after=${lastEventIndex()}`);
     const handleEvent = (message: MessageEvent) => {
       try {
         const payload = JSON.parse(message.data) as JobEvent;
@@ -93,7 +95,5 @@ export function useJobStream<T extends Job>(job: T | null, setJob: Dispatch<SetS
       window.clearTimeout(timer);
       source.close();
     };
-    // The stream is keyed by job identity and liveness; event merges must not reconnect it.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [jobId, active]);
+  }, [jobId, active, setJob]);
 }

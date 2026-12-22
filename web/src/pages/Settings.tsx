@@ -25,7 +25,7 @@ import {
   IconLogout,
   IconRefresh,
 } from '@tabler/icons-react';
-import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { FormEvent, useEffect, useEffectEvent, useMemo, useState } from 'react';
 import { api } from '../api/client';
 import type { MegaAccountStatus, SettingsPayload } from '../api/types';
 import { KeyValueRows } from '../components/data';
@@ -115,10 +115,10 @@ function DownloadSettings() {
     }
   };
 
+  // Always refresh on open; the cached copy renders immediately meanwhile.
+  const loadOnOpen = useEffectEvent(load);
   useEffect(() => {
-    void load();
-    // Always refresh on open; the cached copy renders immediately meanwhile.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    void loadOnOpen();
   }, []);
 
   const dirty = useMemo(() => {

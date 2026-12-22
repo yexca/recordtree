@@ -60,7 +60,7 @@ jobs:
           persist-credentials: false
       - name: Set up Node
         uses: ./.github/actions/setup-node
-      - name: Type-check and build the WebUI
+      - name: Lint, type-check, and build the WebUI
         run: make ci-web
 
   docker:

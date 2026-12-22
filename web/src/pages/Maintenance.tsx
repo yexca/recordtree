@@ -13,7 +13,7 @@ import {
   IconShieldCheck,
   IconStack2,
 } from '@tabler/icons-react';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useEffectEvent, useState, type ReactNode } from 'react';
 import { api } from '../api/client';
 import type {
   BackupSummary,
@@ -202,10 +202,12 @@ export default function Maintenance({ navigate }: { navigate: Navigate }) {
     }
   };
 
-  useEffect(() => {
+  // Local summary only; MEGAcmd is checked on explicit request.
+  const loadOnOpen = useEffectEvent(() => {
     if (!summary) void refresh();
-    // Local summary only; MEGAcmd is checked on explicit request.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+  });
+  useEffect(() => {
+    loadOnOpen();
   }, []);
 
   const checkMega = async () => {

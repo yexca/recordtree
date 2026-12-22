@@ -1,7 +1,7 @@
 import { ActionIcon, Group, Loader, SegmentedControl, Stack, Text, TextInput, Tooltip } from '@mantine/core';
 import { useDebouncedValue } from '@mantine/hooks';
 import { IconRefresh, IconSearch } from '@tabler/icons-react';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { DownloadedStatus, RecordSummary } from '../api/types';
 import { errorMessage, formatNumber, formatPercent, initials, avatarColors } from '../lib/format';
 import { notifyError } from '../lib/notify';
@@ -127,10 +127,13 @@ export function EntityBrowser<T extends Entity>({ config }: { config: EntityBrow
     }
   };
 
-  // Initial load and debounced search-as-you-type.
+  // Initial load and debounced search-as-you-type. A submitted search loads before the debounced
+  // text catches up, so a change of `loadedSearch` alone must not load the older text again.
+  const searchTyped = useEffectEvent((text: string, nextMode: SearchMode) => {
+    if (loadedSearch !== searchKey(nextMode, text)) void loadList(1, perPage, text, nextMode);
+  });
   useEffect(() => {
-    if (loadedSearch !== searchKey(mode, debouncedQuery)) void loadList(1, perPage, debouncedQuery, mode);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    searchTyped(debouncedQuery, mode);
   }, [debouncedQuery, mode]);
 
   // Undownloaded counts are computed separately so the directory renders fast.
@@ -153,8 +156,7 @@ export function EntityBrowser<T extends Entity>({ config }: { config: EntityBrow
     return () => {
       cancelled = true;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [idsKey]);
+  }, [idsKey, config, setEntities, setSelected]);
 
   const selectEntity = async (entity: T) => {
     setSelected(entity);

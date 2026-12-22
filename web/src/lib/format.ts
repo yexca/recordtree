@@ -78,7 +78,7 @@ export function initials(name: string): string {
   if (words.length > 1 && /^[\p{L}\p{N}]/u.test(words[1])) {
     return (Array.from(words[0])[0] + Array.from(words[1])[0]).toUpperCase();
   }
-  return Array.from(trimmed).slice(0, /^[\x00-\x7F]/.test(trimmed) ? 2 : 1).join('').toUpperCase();
+  return Array.from(trimmed).slice(0, /^\p{ASCII}/u.test(trimmed) ? 2 : 1).join('').toUpperCase();
 }
 
 // Muted, earthy hues that sit alongside the terracotta accent.
@@ -92,10 +92,12 @@ export function avatarColors(seed: string | number): { background: string; color
     hash = (hash * 31 + text.charCodeAt(index)) >>> 0;
   }
   const hue = AVATAR_HUES[hash % AVATAR_HUES.length];
+  /* oxlint-disable recordtree/no-literal-color -- the hue depends on the name, and both colors read in both schemes */
   return {
     background: `hsl(${hue} 42% 55% / 0.16)`,
     color: `hsl(${hue} 40% 48%)`,
   };
+  /* oxlint-enable recordtree/no-literal-color */
 }
 
 export function errorMessage(error: unknown, fallback = 'Unknown error'): string {

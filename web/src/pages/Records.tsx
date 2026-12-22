@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useEffectEvent } from 'react';
 import { Page, PageHeader } from '../components/layout';
 import { RecordBrowser, type QueryChange } from '../components/RecordBrowser';
 
@@ -7,10 +7,11 @@ let lastRecordQuery = '';
 
 export default function Records({ query: search, onQueryChange }: { query: string; onQueryChange: QueryChange }) {
   // Reopening Records from the sidebar returns to the last filters and open record.
-  useEffect(() => {
+  const restoreQuery = useEffectEvent(() => {
     if (!search && lastRecordQuery) onQueryChange(lastRecordQuery, { replace: true });
-    // Mount only.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+  });
+  useEffect(() => {
+    restoreQuery();
   }, []);
   useEffect(() => {
     lastRecordQuery = search;

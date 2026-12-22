@@ -1,4 +1,4 @@
-.PHONY: build go-lint go-test go-race web-install web-build web-dev scripts-test sensitive-check actionlint docker-build dependency-audit
+.PHONY: build go-lint go-test go-race web-install web-lint web-build web-dev scripts-test sensitive-check actionlint docker-build dependency-audit
 .PHONY: ci-style ci-go ci-web ci
 
 NPM ?= npm
@@ -31,6 +31,10 @@ go-race:
 web-install:
 	cd web && $(NPM) ci
 
+# The rules are in web/oxlint.config.ts.
+web-lint: web-install
+	cd web && $(NPM) run lint
+
 # The build runs tsc -b first, so it is also the frontend type check.
 web-build: web-install
 	cd web && $(NPM) run build
@@ -58,5 +62,5 @@ dependency-audit:
 
 ci-style: scripts-test actionlint
 ci-go: go-lint go-race
-ci-web: web-build
+ci-web: web-lint web-build
 ci: ci-style ci-go ci-web docker-build

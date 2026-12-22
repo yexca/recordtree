@@ -45,7 +45,7 @@ smallest sufficient target for the change.
 | Change | Target |
 | --- | --- |
 | Go code | `make go-lint go-test`; `make go-race` for concurrent code |
-| WebUI | `make web-build` |
+| WebUI | `make web-lint web-build` |
 | `scripts/` or `.github/` | `make ci-style` |
 | `Dockerfile`, `.dockerignore`, runtime layout | `make docker-build` |
 | Everything Actions runs | `make ci` |

@@ -18,6 +18,7 @@ export class PageErrorBoundary extends Component<{ children: ReactNode; resetKey
   }
 
   componentDidUpdate(previous: { resetKey: string }) {
+    // oxlint-disable-next-line react/no-did-update-set-state -- runs once per navigation, since it clears the error it tests
     if (previous.resetKey !== this.props.resetKey && this.state.error) this.setState({ error: null });
   }
 

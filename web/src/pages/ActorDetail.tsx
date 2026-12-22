@@ -108,8 +108,7 @@ export default function ActorDetail({
       .actor(actorId)
       .then(setActor)
       .catch((err) => setError(errorMessage(err, 'Actor failed to load')));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [actorId]);
+  }, [actorId, setActor]);
 
   useEffect(load, [load]);
 

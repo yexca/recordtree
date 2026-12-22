@@ -5,13 +5,18 @@ The WebUI uses React, Mantine, and Vite. The invariants of the root
 
 ## Rules
 
-- Every request goes through `src/api/client.ts`. Only `useJobStream` opens an
-  event stream, for the live output of a job.
+- `make web-lint` checks the React hooks rules, that every request goes through
+  `src/api/client.ts`, that only `useJobStream` opens an event stream, and that
+  colors come from `src/theme.ts` or the `--rt-*` variables of
+  `src/styles.css`. `oxlint.config.ts` and `oxlint-plugin.js` hold the rules.
+- When an effect reads a value that must not run it again, read it in a
+  `useEffectEvent`.
+- Disable a rule only where it does not apply, and say why:
+  `oxlint-disable-next-line <rule> -- <reason>`. Never disable every rule of a
+  file; that also silences the check for a missing reason.
 - `src/api/types.ts` is written by hand. Change it together with the answer of
   the API that it describes.
-- Use the theme of `src/theme.ts` and the `--rt-*` variables of
-  `src/styles.css` instead of literal colors, so that both color schemes work.
-  Status color communicates download state, never the source.
+- Status color communicates download state, never the source.
 - A failed request never discards the rest of the page: show `ErrorBlock` in
   its place, or `notifyError` for an action. `PageErrorBoundary` contains a
   page that fails to render.
@@ -31,8 +36,8 @@ The WebUI uses React, Mantine, and Vite. The invariants of the root
 
 ## Validation
 
-`make web-build` checks the types and is the only automated check of the
-WebUI. Look at a visible change in the browser too, with the
+Run `make web-lint web-build`; the build also checks the types. The WebUI has
+no tests, so look at a visible change in the browser too, with the
 [demo library](../docs/development/local.md#demo-library), in both color
 schemes.
 

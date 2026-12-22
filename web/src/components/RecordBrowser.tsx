@@ -2,7 +2,7 @@ import { ActionIcon, Autocomplete, Badge, Button, Group, Popover, Stack, TextInp
 import { DatePickerInput } from '@mantine/dates';
 import { useDebouncedValue } from '@mantine/hooks';
 import { IconAdjustmentsHorizontal, IconRefresh, IconSearch, IconX } from '@tabler/icons-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { api } from '../api/client';
 import type { RecordPage, RecordStatusCounts } from '../api/types';
 import { errorMessage, formatNumber } from '../lib/format';
@@ -48,18 +48,21 @@ export function SearchBox({
 }) {
   const [text, setText] = useState(value);
   const [debounced] = useDebouncedValue(text, 300);
-  const latestDebounced = useRef(debounced);
-  latestDebounced.current = debounced;
 
+  // Only typing pushes a new value.
+  const pushTyped = useEffectEvent((typed: string) => {
+    if (typed !== value) onChange(typed);
+  });
   useEffect(() => {
-    if (debounced !== value) onChange(debounced);
-    // Only typing should push a new value.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    pushTyped(debounced);
   }, [debounced]);
 
   // Follow outside changes (back/forward, clear all) without clobbering text typed since.
+  const followValue = useEffectEvent((next: string) => {
+    if (next !== debounced) setText(next);
+  });
   useEffect(() => {
-    if (value !== latestDebounced.current) setText(value);
+    followValue(value);
   }, [value]);
 
   return (
@@ -305,6 +308,7 @@ export function RecordBrowser({
   const listKey = JSON.stringify({ ...recordListParams(query), ...scope });
   const countKey = JSON.stringify({ ...recordFilterParams(query), ...scope });
 
+  const showPage = useEffectEvent((page: number) => update({ page }));
   useEffect(() => {
     const id = ++listRequest.current;
     setLoading(true);
@@ -315,7 +319,7 @@ export function RecordBrowser({
         if (id !== listRequest.current) return;
         // A stale page number (e.g. from an old link) falls back to the last page.
         if (payload.total > 0 && payload.items.length === 0 && payload.page > payload.total_pages) {
-          update({ page: payload.total_pages });
+          showPage(payload.total_pages);
           return;
         }
         setResult(payload);
@@ -326,8 +330,7 @@ export function RecordBrowser({
       .finally(() => {
         if (id === listRequest.current) setLoading(false);
       });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [listKey, reloadToken]);
+  }, [listKey, reloadToken, setResult]);
 
   useEffect(() => {
     const id = ++countRequest.current;
@@ -339,8 +342,7 @@ export function RecordBrowser({
       .catch(() => {
         if (id === countRequest.current) setCounts(null);
       });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [countKey, reloadToken]);
+  }, [countKey, reloadToken, setCounts]);
 
   const reload = useCallback(() => setReloadToken((value) => value + 1), []);
   const reloadAfterChange = useCallback(() => {

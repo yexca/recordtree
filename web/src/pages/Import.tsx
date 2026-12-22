@@ -7,7 +7,7 @@ import {
   IconUpload,
   IconX,
 } from '@tabler/icons-react';
-import { DragEvent, useEffect, useRef, useState } from 'react';
+import { DragEvent, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { api } from '../api/client';
 import type { ImportDetail, ImportErrorPage, ImportJob, ImportPage as ImportPageType } from '../api/types';
 import { useActiveJobs } from '../app/ActiveJobs';
@@ -410,15 +410,16 @@ export default function ImportPage() {
     }
   };
 
+  const reloadHistory = useEffectEvent(loadHistory);
   useEffect(() => {
-    void loadHistory(historyPage);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    void reloadHistory(historyPage);
   }, [historyPage]);
 
+  // An import that ends adds its result to the page on screen.
+  const jobStatus = job?.status;
   useEffect(() => {
-    if (job && isTerminal(job.status)) void loadHistory(historyPage);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [job?.status]);
+    if (isTerminal(jobStatus)) void reloadHistory();
+  }, [jobStatus]);
 
   const follow = (next: ImportJob) => {
     setJob(next);

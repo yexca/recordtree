@@ -1,6 +1,6 @@
 import { ActionIcon, SegmentedControl, Select, Switch, Tooltip } from '@mantine/core';
 import { IconHeart, IconRefresh, IconUsers } from '@tabler/icons-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { api } from '../api/client';
 import type { ActorPage, ActorSort, ActorSummary } from '../api/types';
 import { actorHref } from '../app/routes';
@@ -122,10 +122,11 @@ export default function Actors({ query: search, onQueryChange }: { query: string
   const listRequest = useRef(0);
 
   // Reopening Actors from the sidebar returns to the last filters and page.
-  useEffect(() => {
+  const restoreQuery = useEffectEvent(() => {
     if (!search && lastActorQuery) onQueryChange(lastActorQuery, { replace: true });
-    // Mount only.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+  });
+  useEffect(() => {
+    restoreQuery();
   }, []);
   useEffect(() => {
     lastActorQuery = search;
@@ -142,26 +143,29 @@ export default function Actors({ query: search, onQueryChange }: { query: string
   const actorId = actorIdFromSearch(query.q);
   const listKey = JSON.stringify(query);
 
+  const showPage = useEffectEvent((page: number) => update({ page }));
   useEffect(() => {
     const id = ++listRequest.current;
     setLoading(true);
     setError(null);
-    const load = actorId
-      ? api.actor(actorId).then(
-          (actor): ActorPage => ({ items: [actor], page: 1, page_size: query.size, total: 1, total_pages: 1, favorite_total: 0 }),
-          (): ActorPage => ({ items: [], page: 1, page_size: query.size, total: 0, total_pages: 0, favorite_total: 0 }),
+    const { q, page, size, sort, favorites, pin } = JSON.parse(listKey) as ActorQuery;
+    const wantedId = actorIdFromSearch(q);
+    const load = wantedId
+      ? api.actor(wantedId).then(
+          (actor): ActorPage => ({ items: [actor], page: 1, page_size: size, total: 1, total_pages: 1, favorite_total: 0 }),
+          (): ActorPage => ({ items: [], page: 1, page_size: size, total: 0, total_pages: 0, favorite_total: 0 }),
         )
-      : api.actorPage(query.q.trim(), query.page, query.size, {
-          sort: query.sort,
-          favorites_only: query.favorites || undefined,
-          favorites_first: query.pin || undefined,
+      : api.actorPage(q.trim(), page, size, {
+          sort,
+          favorites_only: favorites || undefined,
+          favorites_first: pin || undefined,
         });
     load
       .then((payload) => {
         if (id !== listRequest.current) return;
         // A stale page number (e.g. from an old link) falls back to the last page.
         if (payload.total > 0 && payload.items.length === 0 && payload.page > payload.total_pages) {
-          update({ page: payload.total_pages });
+          showPage(payload.total_pages);
           return;
         }
         setResult(payload);
@@ -172,8 +176,7 @@ export default function Actors({ query: search, onQueryChange }: { query: string
       .finally(() => {
         if (id === listRequest.current) setLoading(false);
       });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [listKey, reloadToken]);
+  }, [listKey, reloadToken, setResult]);
 
   // Pending counts are computed separately so the cards render fast.
   const idsKey = (result?.items ?? []).map((actor) => actor.id).join(',');
@@ -189,8 +192,7 @@ export default function Actors({ query: search, onQueryChange }: { query: string
     return () => {
       cancelled = true;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [idsKey, reloadToken]);
+  }, [idsKey, reloadToken, setPending]);
 
   // Cards keep their place when (un)liked; the new order applies on the next load.
   const setFavorite = (id: number, favorite: boolean) =>

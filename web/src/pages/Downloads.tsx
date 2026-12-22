@@ -1,6 +1,6 @@
 import { Badge, Button, Drawer, Group, Loader, SegmentedControl, Stack, Table, Text } from '@mantine/core';
 import { IconDownload, IconExternalLink, IconPlayerPlay, IconRefresh } from '@tabler/icons-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useEffectEvent, useState } from 'react';
 import { api } from '../api/client';
 import type { DownloadDetail, DownloadItemDetail, DownloadPage, Job } from '../api/types';
 import { useActiveJobs } from '../app/ActiveJobs';
@@ -269,10 +269,10 @@ export default function Downloads({ onOpenRecord }: { onOpenRecord: (id: number 
     }
   };
 
+  // Reload on page change and whenever a background job finishes. The status filter loads on its own.
+  const reloadHistory = useEffectEvent(loadHistory);
   useEffect(() => {
-    void loadHistory(page);
-    // Reload on page change and whenever a background job finishes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    void reloadHistory(page);
   }, [page, finishedTick]);
 
   const selected = history?.items.find((item) => item.id === selectedId) ?? null;
