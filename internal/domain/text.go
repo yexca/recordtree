@@ -62,32 +62,18 @@ func NormalizeSearchText(text string) string {
 	return CaseFold(Strip(text))
 }
 
-// SplitFileType splits the Type value of a MEGA link into a file name and a lower-case extension
-// with a leading dot. The value is either an extension ("mp4", ".MP4") or a full file name
-// ("[actor][date].mp4").
-func SplitFileType(value any) (fileName, fileType *string) {
-	text := CleanText(value)
-	if text == nil {
-		return nil, nil
+// NormalizeFileType returns the extension of a file name, the text after its last dot, in lower
+// case and with a leading dot, or nil for a name without one.
+func NormalizeFileType(fileName string) *string {
+	dot := strings.LastIndexByte(fileName, '.')
+	if dot < 0 {
+		return nil
 	}
-	extension := *text
-	if dot := strings.LastIndexByte(*text, '.'); dot >= 0 {
-		if dot > 0 {
-			fileName = text
-		}
-		extension = Strip((*text)[dot+1:])
-		if extension == "" {
-			return fileName, nil
-		}
+	extension := NormalizeSearchText(fileName[dot+1:])
+	if extension == "" {
+		return nil
 	}
-	extension = "." + CaseFold(extension)
-	return fileName, &extension
-}
-
-// NormalizeFileType returns the extension part of SplitFileType.
-func NormalizeFileType(value any) *string {
-	_, fileType := SplitFileType(value)
-	return fileType
+	return new("." + extension)
 }
 
 // textOf writes value like Python's str.

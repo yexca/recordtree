@@ -8,9 +8,13 @@ package is written from this Python's ``str.casefold``.
     python scripts/go_golden.py check            # Fail when a generated file is out of date.
     python scripts/go_golden.py build-db PATH    # Create the fixture database with Python.
     python scripts/go_golden.py verify-db PATH   # Compare a database written by Go with the golden results.
+    python scripts/go_golden.py random-imports PATH   # Record sequences of random imports for a Go test.
 
 ``testdata/library.json`` is the hand-written fixture behind the database results. Both
 implementations replay its operations through their own repositories.
+
+RECORDTREE_PYTHON_SOURCE selects another directory that holds the ``recordtree`` package, such as
+an extracted commit.
 """
 
 from __future__ import annotations
@@ -32,8 +36,9 @@ from typing import Any
 import unicodedata
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(REPO_ROOT))
+sys.path.insert(0, os.environ.get("RECORDTREE_PYTHON_SOURCE") or str(REPO_ROOT))
 
+import go_golden_imports  # noqa: E402
 from recordtree import config, db, models, normalizers, path_templates, sizes  # noqa: E402
 from recordtree import search as search_module  # noqa: E402
 from recordtree.exceptions import RecordTreeError  # noqa: E402
@@ -53,6 +58,8 @@ TESTDATA = REPO_ROOT / "testdata"
 CASE_FOLD_TABLE = REPO_ROOT / "internal" / "domain" / "casefold_table.go"
 UNICODE_VERSION = "15.0.0"
 RANDOM_DATES = 300
+RANDOM_SEQUENCES = 30
+RANDOM_SEQUENCE_IMPORTS = 6
 
 
 # --- Encoding -----------------------------------------------------------------------------------
@@ -173,6 +180,8 @@ DATE_TEXTS = [
     "2026-01-02T03:04:05+24:00", "2026-01-02T03:04:05+23:59:59.999999", "2026-01-02T03:04:05+", "2026-01-02T03:04:05Z+01",
     "2026-01-02T0304", "2026-01-02T0304:05", "2026-01-02T03:0405", "2026-01-02T030405.123", "2026-01-02T03:04:05,123456789",
     "2026-01-02T03:04:05.", "2026-01-02T03:04.5", "2026-01-02T03:", "2026-01-02T03:04:", "2026-01-02T", "2026-01-02x", "2026-01-02xy",
+    "2026年1月2日", "2026年01月02日", " 2026年12月31日 ", "2024年2月29日", "2026年2月29日", "2026年13月1日", "2026年1月", "2026年1月2", "26年1月2日",
+    "2026年1月2日 03:04", "2026-1月2日", "1月2日",
     "2026-01-02日", "2026-01-02日03:04", "2026-01-02T25:00", "2026-01-02T03:04:05.12345a", "2026/01/02T03:04",
     "2026-W01", "2026W01", "2026-W01-1", "2026W011", "2026-W01-7", "2026-W01-8", "2026-W01-0", "2026-W00-1", "2026-W53-5", "2025-W53-1",
     "2020-W53-7", "2026-W54", "2026-W1", "2026-W01-", "2026-W01-1T03:04", "2026-W01-03", "2026W0110", "2026W01110", "2026W01T03",
@@ -196,14 +205,9 @@ def _random_dates() -> list[str]:
     return texts
 
 
-FILE_TYPES = [
-    *({"str": text} for text in (
-        "mp4", ".mp4", ".MP4", " .Mp4 ", ".exe\r\n", "[Actor][2026-01-02][Title 1.5][1].M4A", "name.tar.GZ", "name.", "name. ", ".", "..",
-        "", "  ", ". mp4", "name . mp4", "file.\u1e9e", "\u540d\u524d", "\u540d\u524d.ZIP",
-    )),
-    {"none": ""},
-    {"int": "7"},
-    {"float": "1.5"},
+FILE_NAMES = [
+    "[Actor][2026-01-02][Title 1.5][1].M4A", "[Actor][Title].exe\r\n", "[Actor][Title without an extension]", "name.tar.GZ", "name.", "name. ", ".", "..", ".mp4",
+    " .Mp4 ", "mp4", "", "  ", ". mp4", "name . mp4", "file.\u1e9e", "\u540d\u524d", "\u540d\u524d.ZIP", "name.\u3000zip\u3000",
 ]
 
 SIZE_TEXTS = [
@@ -264,7 +268,7 @@ def _domain_document() -> str:
             "clean_text": _cases(lambda value: normalizers.clean_text(_typed(value)), CELL_VALUES),
             "normalize_search_text": _cases(normalizers.normalize_search_text, SEARCH_TEXTS),
             "normalize_date": _cases(lambda value: normalizers.normalize_date(_typed(value)), date_inputs),
-            "split_file_type": _cases(lambda value: normalizers.split_file_type(_typed(value)), FILE_TYPES),
+            "normalize_file_type": _cases(normalizers.normalize_file_type, FILE_NAMES),
             "build_source_key": _cases(source_key, SOURCE_RECORDS),
             "parse_size_text": _cases(sizes.parse_size_text, SIZE_TEXTS),
             "calculate_margin": _cases(lambda value: sizes.calculate_margin(*value), sizes_and_limits),
@@ -594,11 +598,16 @@ def _generated_files() -> dict[Path, str]:
             store = _database_document(conn)
         finally:
             conn.close()
+    with _working_directory():
+        imports = _document(go_golden_imports.import_sections(_tables))
+        workbooks = _document(go_golden_imports.workbook_sections())
     return {
         CASE_FOLD_TABLE: _case_fold_table(),
         TESTDATA / "domain.json": _domain_document(),
         TESTDATA / "config.json": _config_document(),
         TESTDATA / "store.json": store,
+        TESTDATA / "workbook.json": workbooks,
+        TESTDATA / "imports.json": imports,
     }
 
 
@@ -631,6 +640,17 @@ def _verify_database(path: Path) -> None:
             raise SystemExit(f"Python reads {path} differently.\nexpected: {expected_line}\nactual:   {actual_line}")
 
 
+def _record_random_imports(path: Path) -> None:
+    """Writes sequences of random imports and what Python made of them, in the form of the golden file."""
+    path = path.resolve()
+    sequences = []
+    for seed in range(RANDOM_SEQUENCES):
+        with _working_directory():
+            steps = go_golden_imports.random_imports(seed, RANDOM_SEQUENCE_IMPORTS)
+            sequences.append(list(go_golden_imports.run_imports(steps, _tables)))
+    path.write_text(_document({"sequences": sequences}), encoding="utf-8", newline="\n")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -638,6 +658,7 @@ def main() -> None:
     commands.add_parser("check")
     commands.add_parser("build-db").add_argument("path", type=Path)
     commands.add_parser("verify-db").add_argument("path", type=Path)
+    commands.add_parser("random-imports").add_argument("path", type=Path)
     arguments = parser.parse_args()
     match arguments.command:
         case "write":
@@ -648,6 +669,8 @@ def main() -> None:
             _build_database(arguments.path)
         case "verify-db":
             _verify_database(arguments.path)
+        case "random-imports":
+            _record_random_imports(arguments.path)
 
 
 if __name__ == "__main__":
