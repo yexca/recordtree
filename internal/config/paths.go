@@ -44,6 +44,16 @@ func DisplayPath(path string) string {
 	return filepath.ToSlash(relative)
 }
 
+// AbsolutePath returns path as an absolute path with the symbolic links of its existing part
+// resolved. A leading "~" is the home directory.
+func AbsolutePath(path string) (string, error) {
+	path, err := expandUser(path)
+	if err != nil {
+		return "", err
+	}
+	return absolute(path)
+}
+
 // absolute returns the absolute path with the symbolic links of its existing part resolved.
 func absolute(path string) (string, error) {
 	path, err := filepath.Abs(path)
