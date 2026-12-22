@@ -87,6 +87,7 @@ runs the same targets. Prefer a target over reconstructing its command.
 | Change | Target |
 | --- | --- |
 | Python code | `make python-lint python-test` |
+| Go code | `make go-lint go-test`, and `make go-parity` when it must behave like the Python code |
 | WebUI | `make web-build` (runs `tsc -b`, so it is the type check) |
 | `scripts/` or `.github/` | `make ci-style` |
 | `Dockerfile`, `.dockerignore`, runtime layout | `make docker-build` |

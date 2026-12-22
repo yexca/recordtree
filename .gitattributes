@@ -1,0 +1,6 @@
+# gofmt rejects CRLF, and the embedded schema and the golden files are compared byte for byte, so
+# these files keep LF on Windows too.
+/go.mod text eol=lf
+/go.sum text eol=lf
+/internal/** text=auto eol=lf
+/testdata/** text=auto eol=lf

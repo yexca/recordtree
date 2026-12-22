@@ -1,10 +1,11 @@
-.PHONY: python-install python-lint python-test web-install web-build web-dev scripts-test sensitive-check actionlint docker-build dependency-audit
-.PHONY: ci-style ci-python ci-web ci
+.PHONY: python-install python-lint python-test go-lint go-test go-parity go-golden web-install web-build web-dev scripts-test sensitive-check actionlint docker-build dependency-audit
+.PHONY: ci-style ci-python ci-go ci-web ci
 
 UV ?= uv
 NPM ?= npm
 NODE ?= node
 GO ?= go
+GOFMT ?= gofmt
 DOCKER ?= docker
 DOCKER_IMAGE ?= recordtree:dev
 ACTIONLINT_VERSION ?= v1.7.12
@@ -19,6 +20,25 @@ python-lint:
 
 python-test:
 	$(UV) run --locked pytest
+
+# gofmt -d prints what it would change and fails when there is something.
+go-lint:
+	$(GOFMT) -d internal
+	$(GO) vet ./...
+
+go-test:
+	$(GO) test ./...
+
+# Compares the Go code with the Python code directly: the golden files must be
+# up to date, and each side must read a database that the other one wrote. It
+# needs both toolchains, so it is not part of the CI sequence.
+go-parity:
+	$(UV) run --locked python scripts/go_golden.py check
+	RECORDTREE_PYTHON="$(UV) run --locked python" $(GO) test -count=1 -run BothImplementations ./internal/store
+
+# Rewrites the golden files from the Python code.
+go-golden:
+	$(UV) run --locked python scripts/go_golden.py write
 
 web-install:
 	cd web && $(NPM) ci
@@ -50,5 +70,6 @@ dependency-audit:
 
 ci-style: python-lint scripts-test actionlint
 ci-python: python-test
+ci-go: go-lint go-test
 ci-web: web-build
-ci: ci-style ci-python ci-web docker-build
+ci: ci-style ci-python ci-go ci-web docker-build
