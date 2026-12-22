@@ -2,5 +2,7 @@
 # these files keep LF on Windows too.
 /go.mod text eol=lf
 /go.sum text eol=lf
+/cmd/** text=auto eol=lf
 /internal/** text=auto eol=lf
+/web/embed.go text eol=lf
 /testdata/** text=auto eol=lf
