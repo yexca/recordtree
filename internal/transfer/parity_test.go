@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -265,7 +266,7 @@ func TestDownloadsInBothImplementations(t *testing.T) {
 		*e.disk = fakeDisk(step.Free)
 		got.Outcomes = append(got.Outcomes, outcome(act(t, service, step)))
 	}
-	compare(t, "calls", normalize(t, e.fake.Calls(), e.dir), normalize(t, wantCalls, pythonDir))
+	compare(t, "calls", normalize(t, sharedCalls(e.fake.Calls()), e.dir), normalize(t, wantCalls, pythonDir))
 	got.History = history(t, service)
 
 	for i, step := range goSteps {
@@ -306,6 +307,19 @@ func TestDownloadsInBothImplementations(t *testing.T) {
 	if err != nil || result.Status != "completed" || result.Completed != 2 {
 		t.Errorf("resume a download of Python: %+v, %v", result, err)
 	}
+}
+
+// sharedCalls returns the calls of Go without what Python does not do: it neither ends the options
+// with "--" nor gives each link a folder of its own.
+func sharedCalls(calls [][]string) [][]string {
+	for i, call := range calls {
+		call = slices.DeleteFunc(call, func(argument string) bool { return argument == "--" })
+		if last := len(call) - 1; call[0] == "get" && strings.HasPrefix(filepath.Base(call[last]), folderPrefix) {
+			call[last] = filepath.Dir(call[last])
+		}
+		calls[i] = call
+	}
+	return calls
 }
 
 // pythonSteps returns the steps with requests as keyword arguments.

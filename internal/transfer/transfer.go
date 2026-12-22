@@ -4,6 +4,7 @@ package transfer
 
 import (
 	"path/filepath"
+	"sync"
 
 	"github.com/yexca/recordtree/internal/store"
 )
@@ -13,12 +14,14 @@ type Service struct {
 	db         *store.DB
 	configPath string
 	disk       Disk
+	timing     timing
+	folders    sync.Map // Locks of the folders of links in use, by path.
 }
 
 // New returns a service for a library. It reads the configuration file again for every operation,
 // so changed settings apply to the next one.
 func New(db *store.DB, configPath string, disk Disk) *Service {
-	return &Service{db: db, configPath: configPath, disk: disk}
+	return &Service{db: db, configPath: configPath, disk: disk, timing: newTiming()}
 }
 
 // Request asks to download links of one record.

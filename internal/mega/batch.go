@@ -8,7 +8,7 @@ import (
 	"github.com/yexca/recordtree/internal/domain"
 )
 
-var megaWrapper = regexp.MustCompile(`^(?i:mega-(get|login|logout|whoami)\.bat)$`)
+var megaWrapper = regexp.MustCompile(`^(?i:mega-(get|login|logout|transfers|whoami)\.bat)$`)
 
 // windowsCommand returns the program and arguments that give MEGAcmd the arguments unchanged.
 //

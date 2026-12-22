@@ -6,7 +6,7 @@ import (
 )
 
 const (
-	// outputLimit is the length of each output in a result, in characters.
+	// outputLimit is the usual length of each output in a result, in characters.
 	outputLimit = 4000
 	// chunkLimit is the length of a chunk of live output, in characters.
 	chunkLimit = 4096
@@ -82,10 +82,10 @@ func (s *textStream) endChunk() {
 	}
 }
 
-// truncate shortens text to outputLimit characters.
-func truncate(text string) string {
-	if utf8.RuneCountInString(text) <= outputLimit {
+// truncate shortens text to limit characters.
+func truncate(text string, limit int) string {
+	if utf8.RuneCountInString(text) <= limit {
 		return text
 	}
-	return string([]rune(text)[:outputLimit-15]) + "...<truncated>"
+	return string([]rune(text)[:limit-15]) + "...<truncated>"
 }

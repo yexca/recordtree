@@ -27,7 +27,6 @@ const (
 
 const (
 	notLoggedIn = "MEGA is not logged in. Use Settings or run mega-login."
-	stopped     = "Interrupted before it finished; resume to continue the same MEGAcmd download."
 	recovered   = "Interrupted by application startup recovery; resume to continue the same MEGAcmd download."
 )
 
@@ -43,8 +42,9 @@ type Hooks struct {
 // that a check blocks, the user declines, or MEGAcmd fails is a result, not an error.
 //
 // When ctx ends during the transfer, MEGAcmd stops, the unfinished links are recorded as
-// interrupted, and so is the result. When ctx ends earlier, the error is that of ctx and nothing is
-// recorded.
+// interrupted, and so is the result. The same happens when the transfer quota is used up or no data
+// arrives for a long time, and the message of the result tells which. Stopping MEGAcmd can take ten
+// seconds. When ctx ends earlier, the error is that of ctx and nothing is recorded.
 func (s *Service) Download(ctx context.Context, request Request, hooks Hooks) (domain.DownloadExecutionResult, error) {
 	settings, err := config.Load(s.configPath)
 	if err != nil {
@@ -75,7 +75,7 @@ func (s *Service) Download(ctx context.Context, request Request, hooks Hooks) (d
 			return domain.DownloadExecutionResult{}, fmt.Errorf("create folder: %w", err)
 		}
 	}
-	download := &attempt{db: s.db, plan: plan, megaGet: megaGet}
+	download := &attempt{service: s, plan: plan, megaGet: megaGet}
 	if err := download.create(ctx, requestJSON, logs); err != nil {
 		return domain.DownloadExecutionResult{}, err
 	}
@@ -128,7 +128,7 @@ func (s *Service) recordRefusal(ctx context.Context, plan *domain.DownloadPlan, 
 // attempt is a recorded download. MEGAcmd never runs inside a transaction: each step commits on
 // its own, so other writers do not wait and a crash loses only the running link.
 type attempt struct {
-	db         *store.DB
+	service    *Service
 	plan       *domain.DownloadPlan
 	megaGet    string
 	downloadID int64
@@ -143,7 +143,7 @@ type attempt struct {
 func (a *attempt) create(ctx context.Context, requestJSON, logs string) error {
 	download := store.NewDownloadFromPlan(a.plan, statusPlanned)
 	download.RequestJSON = &requestJSON
-	return a.db.Write(ctx, func(tx *store.Tx) (err error) {
+	return a.service.db.Write(ctx, func(tx *store.Tx) (err error) {
 		if a.downloadID, err = tx.CreateDownload(ctx, download); err != nil {
 			return err
 		}
@@ -167,11 +167,17 @@ func (a *attempt) run(ctx context.Context, output func(chunk string)) (domain.Do
 	// What happened is recorded even after ctx ended.
 	recording := context.WithoutCancel(ctx)
 	for i, link := range a.plan.SelectedLinks {
-		if err := a.download(ctx, recording, i, link.MegaURL, output); err != nil {
-			if interruptErr := a.interrupt(recording, a.items[i:]); interruptErr != nil || ctx.Err() == nil {
+		if err := a.download(ctx, recording, i, link, output); err != nil {
+			reason, interrupted := errors.AsType[interruption](err)
+			if !interrupted {
+				reason = stopped
+			}
+			message := reason.Error()
+			interruptErr := a.interrupt(recording, a.items[i:], message)
+			if interruptErr != nil || !interrupted && ctx.Err() == nil {
 				return domain.DownloadExecutionResult{}, errors.Join(err, interruptErr)
 			}
-			return a.result(statusInterrupted, new(stopped)), nil
+			return a.result(statusInterrupted, &message), nil
 		}
 	}
 	status := statusCompleted
@@ -179,7 +185,7 @@ func (a *attempt) run(ctx context.Context, output func(chunk string)) (domain.Do
 		status = statusFailed
 	}
 	summary := fmt.Sprintf("completed=%d failed=%d", a.completed, a.failed)
-	if err := a.db.Write(recording, func(tx *store.Tx) error {
+	if err := a.service.db.Write(recording, func(tx *store.Tx) error {
 		return tx.UpdateDownloadStatus(recording, a.downloadID, status, a.exitCode, &summary)
 	}); err != nil {
 		return domain.DownloadExecutionResult{}, err
@@ -187,10 +193,10 @@ func (a *attempt) run(ctx context.Context, output func(chunk string)) (domain.Do
 	return a.result(status, nil), nil
 }
 
-// download runs MEGAcmd for one link. An error means that the outcome is not recorded.
-func (a *attempt) download(ctx, recording context.Context, index int, link string, output func(chunk string)) error {
+// download fetches one link. An error means that the outcome is not recorded.
+func (a *attempt) download(ctx, recording context.Context, index int, link domain.DownloadLink, output func(chunk string)) error {
 	item := a.items[index]
-	if err := a.db.Write(ctx, func(tx *store.Tx) error {
+	if err := a.service.db.Write(ctx, func(tx *store.Tx) error {
 		if index == 0 {
 			if err := tx.UpdateDownloadStatus(ctx, a.downloadID, statusRunning, nil, nil); err != nil {
 				return err
@@ -201,14 +207,9 @@ func (a *attempt) download(ctx, recording context.Context, index int, link strin
 		return err
 	}
 
-	result, err := mega.Get(ctx, a.megaGet, link, a.plan.OutputDir, output)
+	result, err := a.service.newFetch(a.megaGet, link, a.plan.OutputDir, output).run(ctx)
 	if err != nil {
-		if ctx.Err() != nil {
-			return err
-		}
-		// Only this link is refused, so the others still download.
-		result = domain.MegaCommandResult{ExitCode: 1, Stderr: err.Error()}
-		output(err.Error() + "\n")
+		return err
 	}
 	a.exitCode = &result.ExitCode
 	status := statusCompleted
@@ -218,20 +219,20 @@ func (a *attempt) download(ctx, recording context.Context, index int, link strin
 		status = statusFailed
 		a.failed++
 	}
-	return a.db.Write(recording, func(tx *store.Tx) error {
+	return a.service.db.Write(recording, func(tx *store.Tx) error {
 		return tx.FinishDownloadItem(recording, item, status, &result.ExitCode, optional(mega.CombineOutput(result)))
 	})
 }
 
 // interrupt marks the download and the given items as interrupted.
-func (a *attempt) interrupt(ctx context.Context, items []int64) error {
-	return a.db.Write(ctx, func(tx *store.Tx) error {
+func (a *attempt) interrupt(ctx context.Context, items []int64, message string) error {
+	return a.service.db.Write(ctx, func(tx *store.Tx) error {
 		for _, item := range items {
-			if err := tx.FinishDownloadItem(ctx, item, statusInterrupted, nil, new(stopped)); err != nil {
+			if err := tx.FinishDownloadItem(ctx, item, statusInterrupted, nil, &message); err != nil {
 				return err
 			}
 		}
-		return tx.UpdateDownloadStatus(ctx, a.downloadID, statusInterrupted, nil, new(stopped))
+		return tx.UpdateDownloadStatus(ctx, a.downloadID, statusInterrupted, nil, &message)
 	})
 }
 
@@ -280,6 +281,7 @@ func (s *Service) DownloadActor(ctx context.Context, request ActorRequest, hooks
 		}
 		result.Results = append(result.Results, download)
 		if download.Status == statusInterrupted {
+			result.Message = download.Message
 			break
 		}
 	}
