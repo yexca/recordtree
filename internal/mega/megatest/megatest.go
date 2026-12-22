@@ -1,5 +1,5 @@
 // Package megatest installs a fake MEGAcmd whose commands follow a script instead of contacting
-// MEGA. Only tests use it.
+// MEGA. Only tests and scripts/seed-demo use it.
 package megatest
 
 import (
@@ -138,7 +138,7 @@ func (f *Fake) SetScript(script Script) {
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(f.Dir, scriptFile), data, 0o666); err != nil {
+	if err := os.WriteFile(filepath.Join(f.Dir, ScriptFile), data, 0o666); err != nil {
 		f.t.Fatal(err)
 	}
 }

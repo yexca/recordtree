@@ -1,4 +1,4 @@
-// Package workbooktest writes small workbooks for tests.
+// Package workbooktest writes small workbooks for tests and scripts/seed-demo.
 package workbooktest
 
 import (
