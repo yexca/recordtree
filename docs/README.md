@@ -14,6 +14,7 @@ This documentation is organized by audience and stability.
 - [Architecture](maintainer-guide/architecture.md)
 - [Data contract](maintainer-guide/data-contract.md)
 - [Testing guide](maintainer-guide/testing.md)
+- [Commits and merges](maintainer-guide/commits.md)
 - [Release guide](maintainer-guide/releases.md)
 
 ## Release Notes

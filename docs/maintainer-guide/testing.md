@@ -1,6 +1,6 @@
 # Testing Guide
 
-The `Makefile` is the entry point for validation; GitHub Actions runs the same targets. The validation targets and the pre-commit sensitive data check are described in [AGENTS.md](../../AGENTS.md#validation-commands).
+The `Makefile` is the entry point for validation; GitHub Actions runs the same targets. [Validation](../../AGENTS.md#validation) lists the target for each kind of change.
 
 Run all tests:
 
@@ -39,6 +39,24 @@ Automated tests must not require:
 The tests start real processes: `internal/mega/megatest` builds a small fake MEGAcmd and installs it in a temporary folder, on Windows behind the same batch files as the real one. A test tells the fake what to print, how to exit, and when to wait. `Fake.Serve` adds a server that keeps transfers after their command ended, writes files, and can wait for quota or stall. Configure the absolute paths of the fake, so that a test never finds an installed MEGAcmd on `PATH`.
 
 The step that keeps arguments away from `cmd.exe` runs only on Windows. CI runs on Linux, so run `make go-test` on Windows after a change to `internal/mega`.
+
+## Sensitive Data Check
+
+Run this before every commit and review each finding:
+
+```bash
+make sensitive-check
+```
+
+It scans the working-tree diff against `HEAD` plus untracked files, so it finds nothing after the commit. It is deliberately not part of CI, because it must run before the data is committed. It looks for:
+
+- MEGA links with a real node id or decryption key, in any link form
+- Credentials, tokens, and literal values assigned to sensitive keys
+- Private local paths under a Windows user profile or a home directory
+- Non-reserved service URLs and non-loopback IPv4 addresses
+- Files that `.gitignore` matches, such as databases, `config/`, `downloads/`, and `cache/`, and binary files such as Excel exports
+
+A public URL that the code or the images really need goes in `scripts/privacy-allowlist.json` with its owner files and a reason. Review every change to that list.
 
 ## Manual Acceptance
 

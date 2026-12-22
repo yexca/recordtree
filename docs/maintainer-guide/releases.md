@@ -1,12 +1,12 @@
 # Release Guide
 
-A RecordTree release publishes the production Docker image and a GitHub Release from a version tag. The version, branch, validation, signing, and approval rules follow [Commits and handoff](../../AGENTS.md#commits-and-handoff).
+A RecordTree release publishes the production Docker image and a GitHub Release from a version tag. The tag is `vX.Y.Z` for the version in `cmd/recordtree/main.go`, on a `main` commit with a passing Full run. Signing and approval follow [Commits and Handoff](../../AGENTS.md#commits-and-handoff).
 
 ## Prepare
 
 1. Set the constant `version` in `cmd/recordtree/main.go`. It is the only place that holds the version, and `recordtree --version` prints it.
 2. Write `docs/releases/vX.Y.Z.md` for the exact tag, following [Release notes](#release-notes). Describe the release's features, installation, and material limitations in present tense. The Release workflow requires this file to be non-empty and uses it as the GitHub Release body.
-3. Review changed files and public endpoint allowlist entries. Run the [validation targets and sensitive data check](../../AGENTS.md#validation-commands).
+3. Review changed files and public endpoint allowlist entries. Run the [validation targets](../../AGENTS.md#validation) and the [sensitive data check](testing.md#sensitive-data-check).
 4. Test a fresh production container with synthetic import data, search, and a download plan. For manual MEGAcmd acceptance, check login, a download to a temporary directory, interruption, and resume with content you are authorized to download. Keep private test material outside tracked files as described in the [testing guide](testing.md#fixture-principles).
 5. Commit the release preparation, push it to `main`, and wait for Full to pass on that exact commit. Confirm the tag is unused and `DOCKERHUB_TOKEN` is configured in repository secrets.
 

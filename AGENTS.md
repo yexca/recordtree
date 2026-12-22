@@ -1,141 +1,80 @@
 # Agent Guide
 
-Read these first:
+RecordTree imports the Record Tree Excel export into a local SQLite library
+and downloads its MEGA links through MEGAcmd. One Go program holds the CLI,
+the API, and a React WebUI.
 
-- `README.md`
-- `docs/maintainer-guide/architecture.md`
-- `docs/maintainer-guide/data-contract.md`
+## Where To Read Next
 
-Before changing an area, read its docs:
+Before changing files under a path, read its guide, then open only the doc
+sections that the change needs.
 
-| Area | Docs |
+| Path or task | Read |
 | --- | --- |
-| Layers, services, MEGAcmd boundary | `docs/maintainer-guide/architecture.md` |
-| Import inputs, identity, link and status rules | `docs/maintainer-guide/data-contract.md` |
-| Tests and fixtures | `docs/maintainer-guide/testing.md` |
-| Local setup and the WebUI dev server | `docs/development/local.md` |
-| Docker images and Compose | `docs/development/docker.md`, `docs/user-guide/docker.md` |
-| User-facing CLI and WebUI behavior | `docs/user-guide/` |
+| `internal/`, `cmd/`, `testdata/` | [`internal/AGENTS.md`](internal/AGENTS.md) |
+| `web/` | [`web/AGENTS.md`](web/AGENTS.md) |
+| `docs/`, `README*`, any Markdown | [`docs/AGENTS.md`](docs/AGENTS.md) |
+| `Dockerfile*`, `docker-compose*` | [Docker image](docs/development/docker.md), [Docker deployment](docs/user-guide/docker.md) |
+| Building, dev servers, demo library | [Local development](docs/development/local.md) |
+| A merge | [Merging Into Main](docs/maintainer-guide/commits.md#merging-into-main) |
+| A release | [Release guide](docs/maintainer-guide/releases.md) |
 
-## Product Boundaries
+## Product Invariants
 
-- Dependencies point inward: the CLI (`internal/cli`) and the WebUI API
-  (`internal/httpapi`) call the application service layer (`internal/app`),
-  which calls the importer, downloads, domain rules, store, and MEGAcmd
-  packages. Do not use the database or start a program directly from the CLI
-  or an API route.
-- The application never stores MEGA credentials. Login state comes from
-  `mega-whoami`; downloads run `mega-get` only after preflight checks pass.
-- Every MEGAcmd call goes through `internal/mega` with a list of arguments.
-  Never build a shell command string from record data, paths, or links.
-- Download status is authoritative at the link level. Record-level labels
-  (`all`, `partial`, `none`, `unknown`) are derived from active links and are
-  never stored as a separate truth.
 - The Record Tree Excel export is the only import source, and each import
-  syncs the database to it. Do not change how an import matches rows to
-  record groups and links (URL ownership, `source_key` composition) without
-  discussing it first, since that decides whether a re-import keeps group ids
-  and download status.
-- Users keep a real database in `config/recordtree.sqlite3`. A schema change
-  must upgrade an existing database in place: extend
-  `internal/store/schema.sql` for fresh databases, add an idempotent step to
-  `migrateSchema` in `internal/store/schema.go` for existing ones, and raise
-  `SchemaVersion` while leaving `OldestSupportedSchemaVersion` alone. Never
-  require a re-import or a fresh database.
+  syncs the database to it. How an import matches rows to record groups and
+  links (URL ownership, `source_key` composition) decides whether a re-import
+  keeps group ids and download status: discuss a change to it first.
+- Download status is authoritative at the link level. The record labels `all`,
+  `partial`, `none`, and `unknown` are derived from active links and never
+  stored.
+- Users keep a real library in `config/recordtree.sqlite3`. A schema change
+  upgrades it in place and never requires a re-import or a fresh database
+  ([Schema Changes](internal/AGENTS.md#schema-changes)).
+- The application never stores MEGA credentials. Login state comes from
+  `mega-whoami`, and `mega-get` runs only after the preflight checks pass.
+- Workbook data is untrusted. Every MEGAcmd call goes through `internal/mega`
+  with a list of arguments; never build a command string from record data,
+  paths, or links.
 
-## Frontend
+## Validation
 
-- The WebUI lives in `web/` (React, Mantine, Vite) and talks to the API only
-  through `web/src/api/client.ts`.
-- Use the theme tokens in `web/src/theme.ts` and `web/src/styles.css` instead
-  of literal colors; status color communicates download state, not source.
-- Contain page failures with the existing error boundary so one failed
-  request does not discard the rest of the page.
-
-## Tests
-
-- Tests protect a user-visible behavior, a public contract, a state
-  transition, or a prior regression. Choose the lowest sufficient layer.
-- Fixtures are small and synthetic, built in `t.TempDir()`. Never use or
-  commit a real export, database, or MEGA link.
-- MEGAcmd tests use the fake from `internal/mega/megatest`; no test may need
-  network access, a MEGA account, or a real `mega-get`.
-- The golden files in `testdata/` record results that stored data depends on.
-  Change one only together with an intended change of the behavior.
-- Write a MEGA link in a test or doc only with placeholder parts, such as
-  `https://mega.nz/file/<id>#<key>`. `make sensitive-check` reports a link
-  whose node id or decryption key looks real.
-
-## Documentation
-
-Docs describe the current system, not how it got there.
-
-- Write in present tense. Do not narrate change ("previously", "no longer",
-  "now", "was removed") or reference PRs, issues, or commits.
-- When behavior changes, rewrite the affected section as if it had always
-  been this way, and remove every statement the change contradicts.
-- State each rule in one place and link to it instead of restating it.
-- `README.md` and `README.zh-CN.md` change together. If a passage cannot be
-  translated, remove it from the translation rather than leave it stale.
-- `docs/development/cli-design/` is the original design record; do not update
-  it to match later behavior.
-
-## Validation Commands
-
-The `Makefile` is the canonical entry point for validation, and GitHub Actions
-runs the same targets. Prefer a target over reconstructing its command.
+The `Makefile` is canonical, and GitHub Actions runs the same targets. Run the
+smallest sufficient target for the change.
 
 | Change | Target |
 | --- | --- |
 | Go code | `make go-lint go-test`; `make go-race` for concurrent code |
-| WebUI | `make web-build` (runs `tsc -b`, so it is the type check) |
+| WebUI | `make web-build` |
 | `scripts/` or `.github/` | `make ci-style` |
 | `Dockerfile`, `.dockerignore`, runtime layout | `make docker-build` |
 | Everything Actions runs | `make ci` |
 
-- `make build` builds the program with the WebUI in the repository root. After
-  a change of Go dependencies, run `go mod tidy` and commit `go.mod` and
-  `go.sum`.
-- CI runs on Linux. After a change to `internal/mega` or to file handling, run
-  `make go-test` on Windows too.
-- Keep validation proportional to the change.
-- Redirect the output of slow targets to a log file outside tracked paths and
-  read that file instead of re-running the target to see another part.
-
-## Sensitive Data Check
-
-This repository is public, and its data is a personal library. Before every
-commit, run `make sensitive-check` and review each finding. It scans the
-working-tree diff against `HEAD` plus untracked files for:
-
-- MEGA links with a real node id or decryption key, in any link form;
-- credentials, tokens, and literal values assigned to sensitive keys;
-- private local paths under a Windows user profile or a home directory;
-- non-reserved service URLs and non-loopback IPv4 addresses;
-- files that `.gitignore` matches (databases, `config/`, `downloads/`,
-  `cache/`, and other runtime data), and binary files such as Excel exports.
-
-Use reserved domains (`example.com`, `.test`, `.invalid`) and obviously
-synthetic names in examples. A public URL the code or images really need goes
-in `scripts/privacy-allowlist.json` with its owner files and a reason; review
-every change to that list. Do not bypass the scan with comments. The check is
-deliberately not part of CI, because it must run before the data is committed.
+- Redirect a slow target to a log file outside tracked paths and read it; do
+  not re-run the target to see another part.
+- Tests protect a user-visible behavior, a contract, a state transition, or a
+  regression, at the lowest sufficient layer.
+- Fix the code when a check fails. Loosen a check, a golden file, or an
+  allowlist only when that is the intended change, and say so.
 
 ## Commits and Handoff
 
-- Commit messages use `<type>(scope): <description>`, for example
-  `feat(webui): add download filters` or `fix(import): keep link order`.
+- The repository is public, and its data is a personal library. Before every
+  commit and handoff, run `make sensitive-check` and review each finding; CI
+  does not run it. Never bypass it with comments
+  ([Sensitive Data Check](docs/maintainer-guide/testing.md#sensitive-data-check)).
+- Tracked files use synthetic names and reserved domains (`example.com`,
+  `.test`, `.invalid`). Write a MEGA link only with placeholder parts, such as
+  `https://mega.nz/file/<id>#<key>`.
+- A commit subject is `<type>(scope): <description>`, such as
+  `fix(import): keep link order`
+  ([Commit Format](docs/maintainer-guide/commits.md#commit-format)).
 - Commits are signed through the configured SSH signer. If signing needs
-  approval or fails, stop and ask; never disable signing or pass a no-sign
-  flag.
-- A release is a `vX.Y.Z` tag whose version matches the constant `version` in
-  `cmd/recordtree/main.go`, on a `main` commit with a passing Full run. The
-  Release workflow then publishes the image to Docker Hub and GHCR and creates
-  the GitHub Release.
+  approval or fails, stop and ask; never disable it.
+- Merge into `main` only when the user asks, and say first whether you squash
+  or keep the history, and why.
 - Do not push, tag, open or update a pull request, or post on issues without
   the user's explicit approval for that action. Draft the text first.
-- Do not invent identifiers. Versions, tags, issue and PR numbers come from
-  the repository or the user. Reference functions, files, and make targets by
-  name, not by line number.
-- Before handoff, run the smallest sufficient targets above, then
-  `make sensitive-check`.
+- Never invent identifiers: versions, tags, and issue and PR numbers come from
+  the repository or the user. Name functions, files, and make targets, never
+  line numbers.

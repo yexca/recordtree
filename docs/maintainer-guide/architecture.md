@@ -14,7 +14,7 @@ RecordTree is a local application with a CLI and a WebUI in one executable. It r
 - Domain: `domain` holds the types and the pure rules for dates, text, sizes, source keys, folder templates, and download labels.
 - Infrastructure: `store` holds the schema and every SQL statement, `config` the settings, and `mega` the calls of MEGAcmd.
 
-Dependencies point inward, from the CLI and the API to `app` and from there to the other layers. New behavior belongs in `app` or below, so that the CLI and the API never use the database or start a program themselves.
+Dependencies point inward, from the CLI and the API to `app` and from there to the other layers. New behavior belongs in `app` or below, so that the CLI and the API never use the database or start a program themselves. `TestLayers` in `internal/layers_test.go` checks who may import what.
 
 One `app.App` keeps the database open for the whole process. The API answers a request with invalid input with 422 and a readable `detail`. It refuses changes that a browser sends from another website; [behind a reverse proxy](../user-guide/docker.md#remote-access) this check needs the original `Host` header.
 
