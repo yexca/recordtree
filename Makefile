@@ -36,7 +36,7 @@ go-test:
 # another version of the Python code, also for go-golden.
 go-parity:
 	$(UV) run --locked python scripts/go_golden.py check
-	RECORDTREE_PYTHON="$(UV) run --locked python" $(GO) test -count=1 -run BothImplementations ./internal/store ./internal/importer
+	RECORDTREE_PYTHON="$(UV) run --locked python" $(GO) test -count=1 -run BothImplementations ./internal/store ./internal/importer ./internal/transfer
 
 # Rewrites the golden files from the Python code.
 go-golden:
