@@ -1,6 +1,6 @@
 # RecordTree
 
-RecordTree is a local-first tool for importing Record Tree metadata into SQLite, searching it, and downloading selected MEGA links through MEGAcmd. It provides both a CLI and a Docker-ready WebUI backed by FastAPI and React.
+RecordTree is a local-first tool for importing Record Tree metadata into SQLite, searching it, and downloading selected MEGA links through MEGAcmd. It is one program with a CLI and a WebUI, and it is also available as a Docker image.
 
 The application does not crawl remote sources and does not store MEGA credentials. MEGA authentication stays in your MEGAcmd installation.
 
@@ -19,10 +19,11 @@ The application does not crawl remote sources and does not store MEGA credential
 
 In an empty directory, download [`docker-compose.yml`](docker-compose.yml) and start the published image. Image tags, time zone, and data directories are covered in [Docker deployment](docs/user-guide/docker.md).
 
+The WebUI has no login, and the Compose file publishes it on all network interfaces of the host, so everyone who can reach the port controls the library and the MEGA account. [Bind the port to `127.0.0.1`](docs/user-guide/docker.md#open-the-webui) to allow only this computer.
+
 ```bash
 curl -fsSLO https://raw.githubusercontent.com/yexca/recordtree/main/docker-compose.yml
 docker compose up -d
-docker compose exec recordtree-web recordtree init
 docker compose exec recordtree-web mega-login
 docker compose exec recordtree-web recordtree doctor
 ```
@@ -33,22 +34,24 @@ Open:
 http://127.0.0.1:7647
 ```
 
-### CLI
+### Windows
 
-On Windows, run:
+Install Go 1.27 or later and Node.js 24, and run this in a clone of the repository:
 
 ```bat
 run-install.bat
 ```
 
-It installs uv into `env/uv` when uv is not on `PATH`, then builds `.venv` from `uv.lock` with the Python version in `.python-version`.
+It builds `recordtree.exe` with the WebUI inside and creates the configuration and the database. Downloads also need an installation of MEGAcmd.
 
-Then initialize and check the environment:
+Check the environment, and start the WebUI on <http://127.0.0.1:7647>:
 
 ```powershell
-.\.venv\Scripts\recordtree.exe init
-.\.venv\Scripts\recordtree.exe doctor
+.\recordtree.exe doctor
+.\recordtree.exe serve
 ```
+
+The [CLI guide](docs/user-guide/cli.md) describes the other commands and the build on Linux.
 
 ## Documentation
 
@@ -66,7 +69,6 @@ Then initialize and check the environment:
 - Do not commit real exports, downloaded files, MEGA credentials, or runtime databases.
 - Keep sensitive manual-test data under `real_test/`; that path is ignored by Git.
 - `config/` holds the database, logs, and, in Docker WebUI runs, the MEGAcmd login session under `config/mega`. Treat it as sensitive.
-- `env/` holds only files that can be regenerated, such as the uv binary and the Python runtime that `run-install.bat` installs. Deleting it loses no data.
 
 ## License
 
@@ -74,17 +76,11 @@ RecordTree is licensed under the GNU Affero General Public License v3.0 only (`A
 
 ## Development
 
-Python dependencies are managed with uv. Install the locked development environment and run the tests:
+The program is written in Go and the WebUI in TypeScript with React. Build both and run the tests:
 
 ```bash
-uv sync
-uv run pytest
+make build
+make go-test
 ```
 
-Build the frontend:
-
-```bash
-cd web
-npm install
-npm run build
-```
+[Local development](docs/development/local.md) describes the setup, the dev server of the WebUI, and a demo library.

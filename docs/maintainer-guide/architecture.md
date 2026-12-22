@@ -1,39 +1,26 @@
 # Architecture
 
-RecordTree is a local application with a CLI and a WebUI. It reads local source files, writes a local SQLite database, and delegates actual downloads to MEGAcmd through subprocess calls.
+RecordTree is a local application with a CLI and a WebUI in one executable. It reads a local workbook, keeps a local SQLite database, and runs MEGAcmd for the actual downloads.
 
 ## Layers
 
-- CLI: `recordtree/cli.py` defines Typer commands, formats Rich tables, and maps user-facing errors to exit codes.
-- WebUI API: `recordtree/web/api.py` calls application services and submits background work through `recordtree/web/jobs.py`.
-- Application services: `recordtree/app.py` coordinates init, import, search, doctor, and download workflows.
-- Importers: `recordtree/importer/` parses the Excel workbook into normalized import records and syncs the database to them.
-- Domain helpers: `recordtree/normalizers.py`, `recordtree/sizes.py`, and `recordtree/search.py` implement pure rules for dates, text, sizes, hashes, search, and download planning.
-- Repositories: `recordtree/repositories.py` contains SQLite persistence operations.
-- Infrastructure: `recordtree/db.py`, `recordtree/config.py`, and `recordtree/mega.py` handle schema setup, config loading, and MEGAcmd process wrapping.
+`cmd/recordtree` is the program and holds its version. The packages under `internal/` are its layers:
 
-Dependencies point inward from the CLI and WebUI API toward application services, helpers, and repositories. New behavior should prefer the application service layer instead of making the CLI or API call persistence or subprocess code directly.
+- CLI: `cli` defines the commands, formats tables, and turns errors into exit codes. `serve` runs the API and the WebUI until Ctrl+C or SIGTERM.
+- WebUI API: `httpapi` answers the requests of the WebUI and starts background work. `web/embed.go` adds the files of `web/dist` with the build tag `webui`; a program built without the tag serves only the API.
+- Application services: `app` coordinates initialization, import, search, checks, maintenance, and downloads. It is the only package that the CLI and the API call for work.
+- Importer: `workbook` reads the rows of a sheet, and `importer` turns them into records and syncs the database to them.
+- Downloads and background work: `transfer` plans and runs downloads, and `jobs` queues the work of the WebUI.
+- Domain: `domain` holds the types and the pure rules for dates, text, sizes, source keys, folder templates, and download labels.
+- Infrastructure: `store` holds the schema and every SQL statement, `config` the settings, and `mega` the calls of MEGAcmd.
 
-The WebUI job manager uses separate import and download thread pools. A condition variable admits download jobs in submission order against the configured limit. Settings update that limit without replacing executors or interrupting running work. User-facing scheduling rules are described in [Downloads](../user-guide/webui.md#downloads).
+Dependencies point inward, from the CLI and the API to `app` and from there to the other layers. New behavior belongs in `app` or below, so that the CLI and the API never use the database or start a program themselves.
 
-## Go Program
+One `app.App` keeps the database open for the whole process. The API answers a request with invalid input with 422 and a readable `detail`. It refuses changes that a browser sends from another website; [behind a reverse proxy](../user-guide/docker.md#remote-access) this check needs the original `Host` header.
 
-`cmd/recordtree` is the same application as one executable. Its packages under `internal/` keep the layers above:
+`jobs` runs imports and downloads in separate queues. Download jobs start in the order of their submission while fewer than the configured number run. A new limit applies to waiting jobs and never interrupts running ones. [Downloads](../user-guide/webui.md#downloads) describes what the user sees of it.
 
-- CLI: `cli`, including `serve`, which runs the API and the WebUI until Ctrl+C or SIGTERM.
-- WebUI API: `httpapi`. `web/embed.go` adds the files of `web/dist` with the build tag `webui`; a program built without the tag serves only the API.
-- Application services: `app`, the only package that the CLI and the API call for work.
-- Importers and background work: `workbook`, `importer`, `transfer`, and `jobs`.
-- Domain helpers: `domain`.
-- Repositories and infrastructure: `store`, `config`, and `mega`.
-
-One `app.App` keeps the database open for the whole process. The API answers a request with invalid input with 422 and a readable `detail`, and refuses changes that a browser sends from another website.
-
-Build it with the WebUI after `make web-build`:
-
-```bash
-go build -tags webui -o recordtree ./cmd/recordtree
-```
+`scripts/seed-demo` creates the [demo library](../development/local.md#demo-library). It is a program of its own and not part of the executable.
 
 ## Key Decisions
 
@@ -45,24 +32,24 @@ Download status is authoritative at the link level. A record group can be `all`,
 
 Default download output is built from the configured downloads root plus a relative folder template. The default template is `{actor_safe_name}/{record_group_id}`.
 
-Links come from the workbook and are not trusted, so `recordtree/mega.py` keeps a link from adding commands or arguments of its own:
+MEGA credentials are not stored by this application. It checks MEGAcmd's login state with `mega-whoami` and runs `mega-get` only after preflight checks pass.
 
-- On Windows, MEGAcmd's commands are batch files, and Windows runs a batch file through `cmd.exe` even with `shell=False`. For `mega-get.bat`, `mega-login.bat`, `mega-logout.bat`, and `mega-whoami.bat` next to `MEGAclient.exe`, RecordTree runs `MEGAclient.exe` with the same command directly. Any other `.bat` or `.cmd` file gets only arguments without characters that `cmd.exe` interprets.
-- On every platform, a link that contains a double quote is refused. MEGAcmd joins its arguments into one line and splits it again at quotes, so such a link could choose another output folder.
+## MEGAcmd
 
-A refused link fails its download item with the reason, and the other links of the download continue.
-
-MEGA credentials are not stored by this application. The tool checks MEGAcmd login state with `mega-whoami` and runs `mega-get` only after preflight checks pass.
-
-## MEGAcmd in the Go Code
-
-`internal/mega` runs the MEGAcmd commands, and `internal/transfer` decides what to do with a transfer. They follow the rules for links above and the rules in this section. The rules come from MEGAcmd's source code at version 2.7.1.
+`internal/mega` runs the MEGAcmd commands, always with a list of arguments, and `internal/transfer` decides what to do with a transfer. The rules in this section come from MEGAcmd's source code at version 2.7.1.
 
 ### Links and Options
 
-MEGAcmd reads a value that it does not take for a public link as a path in the cloud drive of the signed-in account, so a wrong link could download from the account. `mega.CheckLink` applies MEGAcmd's own test: a public link starts with `http` and contains `#`, `/file/`, or `/folder/`. It also refuses white space, backslashes, and control characters, because MEGAcmd splits its joined arguments at spaces and does not split them after a backslash. The message of a refused link never shows the link.
+Links come from the workbook and are not trusted. `mega.CheckLink` refuses a link that MEGAcmd would not read as one public link:
+
+- MEGAcmd joins its arguments into one line and splits it again at spaces and quotes, but not after a backslash. A link with a double quote could add arguments, such as another output folder. White space, backslashes, and control characters are refused for the same reason.
+- MEGAcmd reads a value that it does not take for a public link as a path in the cloud drive of the signed-in account, so a wrong link could download from the account. A public link starts with `http` and contains `#`, `/file/`, or `/folder/`, which is MEGAcmd's own test.
+
+A refused link fails its download item with the reason, and the other links of the download continue. The message never shows the link.
 
 Links, folders, and the login come after `--`, so MEGAcmd does not read a value that starts with `-` as an option. Options such as `--auth-code` come before it.
+
+On Windows, MEGAcmd's commands are batch files, and Windows runs a batch file through `cmd.exe`, which interprets some characters of the arguments. For `mega-get.bat`, `mega-login.bat`, `mega-logout.bat`, `mega-transfers.bat`, and `mega-whoami.bat` next to `MEGAclient.exe`, RecordTree runs `MEGAclient.exe` with the same command directly. Any other `.bat` or `.cmd` file gets only arguments without characters that `cmd.exe` interprets.
 
 ### A Folder for Each Link
 

@@ -4,20 +4,23 @@ The WebUI provides a browser interface for the same local workflows as the CLI.
 
 ## Start With Docker
 
-Download `docker-compose.yml` as described in [Docker deployment](docker.md#start), then run:
-
-```bash
-docker compose up -d
-docker compose exec recordtree-web recordtree init
-docker compose exec recordtree-web mega-login
-docker compose exec recordtree-web recordtree doctor
-```
-
-Open:
+Follow [Docker deployment](docker.md#start), which also explains who can reach the WebUI. Then open:
 
 ```text
 http://127.0.0.1:7647
 ```
+
+## Start Without Docker
+
+[Install the program](cli.md#install) and run this in its folder:
+
+```bash
+recordtree serve
+```
+
+The WebUI has the same address and only this computer can reach it. Ctrl+C stops the server and running downloads, which can be resumed later. `--port` chooses another port.
+
+The WebUI has no login. With `--host`, it listens on another address, and everyone who can reach that address controls the library and the MEGA account. The rules for [remote access](docker.md#remote-access) apply here too.
 
 ## Main Areas
 

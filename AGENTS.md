@@ -19,16 +19,15 @@ Before changing an area, read its docs:
 
 ## Product Boundaries
 
-- Dependencies point inward: CLI (`recordtree/cli.py`) and the WebUI API
-  (`recordtree/web/`) call the application service layer
-  (`recordtree/app.py`), which calls importers, domain helpers, repositories,
-  and infrastructure. Do not call persistence or subprocess code directly from
-  the CLI or an API route.
+- Dependencies point inward: the CLI (`internal/cli`) and the WebUI API
+  (`internal/httpapi`) call the application service layer (`internal/app`),
+  which calls the importer, downloads, domain rules, store, and MEGAcmd
+  packages. Do not use the database or start a program directly from the CLI
+  or an API route.
 - The application never stores MEGA credentials. Login state comes from
   `mega-whoami`; downloads run `mega-get` only after preflight checks pass.
-- Every MEGAcmd call goes through `recordtree/mega.py` with a list of
-  arguments and `shell=False`. Never build a shell command string from record
-  data, paths, or links.
+- Every MEGAcmd call goes through `internal/mega` with a list of arguments.
+  Never build a shell command string from record data, paths, or links.
 - Download status is authoritative at the link level. Record-level labels
   (`all`, `partial`, `none`, `unknown`) are derived from active links and are
   never stored as a separate truth.
@@ -38,11 +37,11 @@ Before changing an area, read its docs:
   discussing it first, since that decides whether a re-import keeps group ids
   and download status.
 - Users keep a real database in `config/recordtree.sqlite3`. A schema change
-  must upgrade an existing database in place: extend `recordtree/schema.sql`
-  for fresh databases, add an idempotent step to `_migrate_schema` in
-  `recordtree/db.py` for existing ones, and raise `SCHEMA_VERSION` while
-  leaving `OLDEST_SUPPORTED_SCHEMA_VERSION` alone. Never require a re-import
-  or a fresh database.
+  must upgrade an existing database in place: extend
+  `internal/store/schema.sql` for fresh databases, add an idempotent step to
+  `migrateSchema` in `internal/store/schema.go` for existing ones, and raise
+  `SchemaVersion` while leaving `OldestSupportedSchemaVersion` alone. Never
+  require a re-import or a fresh database.
 
 ## Frontend
 
@@ -57,10 +56,12 @@ Before changing an area, read its docs:
 
 - Tests protect a user-visible behavior, a public contract, a state
   transition, or a prior regression. Choose the lowest sufficient layer.
-- Fixtures are small and synthetic, built under `tmp_path`. Never use or
+- Fixtures are small and synthetic, built in `t.TempDir()`. Never use or
   commit a real export, database, or MEGA link.
-- MEGAcmd tests use mocks; no test may need network access, a MEGA account,
-  or a real `mega-get`.
+- MEGAcmd tests use the fake from `internal/mega/megatest`; no test may need
+  network access, a MEGA account, or a real `mega-get`.
+- The golden files in `testdata/` record results that stored data depends on.
+  Change one only together with an intended change of the behavior.
 - Write a MEGA link in a test or doc only with placeholder parts, such as
   `https://mega.nz/file/<id>#<key>`. `make sensitive-check` reports a link
   whose node id or decryption key looks real.
@@ -86,17 +87,17 @@ runs the same targets. Prefer a target over reconstructing its command.
 
 | Change | Target |
 | --- | --- |
-| Python code | `make python-lint python-test` |
-| Go code | `make go-lint go-test`, and `make go-parity` when it must behave like the Python code |
+| Go code | `make go-lint go-test`; `make go-race` for concurrent code |
 | WebUI | `make web-build` (runs `tsc -b`, so it is the type check) |
 | `scripts/` or `.github/` | `make ci-style` |
 | `Dockerfile`, `.dockerignore`, runtime layout | `make docker-build` |
 | Everything Actions runs | `make ci` |
 
-- Python environments are managed with uv. Run `make python-install` once to
-  build `.venv` from `uv.lock`; the Python targets run through `uv run
-  --locked`, so they fail when `uv.lock` is out of date. After changing
-  dependencies in `pyproject.toml`, run `uv lock` and commit `uv.lock`.
+- `make build` builds the program with the WebUI in the repository root. After
+  a change of Go dependencies, run `go mod tidy` and commit `go.mod` and
+  `go.sum`.
+- CI runs on Linux. After a change to `internal/mega` or to file handling, run
+  `make go-test` on Windows too.
 - Keep validation proportional to the change.
 - Redirect the output of slow targets to a log file outside tracked paths and
   read that file instead of re-running the target to see another part.
@@ -127,10 +128,10 @@ deliberately not part of CI, because it must run before the data is committed.
 - Commits are signed through the configured SSH signer. If signing needs
   approval or fails, stop and ask; never disable signing or pass a no-sign
   flag.
-- A release is a `vX.Y.Z` tag whose version matches `version` in
-  `pyproject.toml`, on a `main` commit with a passing Full run. The Release
-  workflow then publishes the image to Docker Hub and GHCR and creates the
-  GitHub Release.
+- A release is a `vX.Y.Z` tag whose version matches the constant `version` in
+  `cmd/recordtree/main.go`, on a `main` commit with a passing Full run. The
+  Release workflow then publishes the image to Docker Hub and GHCR and creates
+  the GitHub Release.
 - Do not push, tag, open or update a pull request, or post on issues without
   the user's explicit approval for that action. Draft the text first.
 - Do not invent identifiers. Versions, tags, issue and PR numbers come from

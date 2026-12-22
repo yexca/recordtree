@@ -1,15 +1,15 @@
-# Development Test Container
+# Development Container
 
-Use this container when you want one Linux environment with both Python development dependencies and Node dependencies installed. It is separate from the production-style `docker-compose.yml` container.
+Use this container for one Linux environment with Go, Node, and MEGAcmd. It is separate from the production container of `docker-compose.yml`.
 
 ## What It Includes
 
-- Node 24 and npm dependencies from `web/package-lock.json`
-- Python dev and WebUI dependencies from `pyproject.toml`
+- Go with the modules of `go.mod`
+- Node 24 with the npm packages of `web/package-lock.json`
 - The official Debian 12 MEGAcmd package
-- A source bind mount so local edits are visible inside the container
+- A bind mount of the source, so local edits are visible inside the container
 - A named volume for `/workspace/web/node_modules`
-- A host bind mount from `./config/mega-dev` to `/root/.megaCmd`, which preserves MEGAcmd login state
+- A bind mount from `./config/mega-dev` to `/root/.megaCmd`, which preserves MEGAcmd login state
 
 ## Build
 
@@ -28,20 +28,20 @@ The container stays running with `sleep infinity` so you can execute test and de
 ## Run Tests And Builds
 
 ```bash
-docker compose -f docker-compose.dev.yml exec recordtree-dev pytest
-docker compose -f docker-compose.dev.yml exec recordtree-dev sh -c "cd web && npm run build"
+docker compose -f docker-compose.dev.yml exec recordtree-dev go test ./...
+docker compose -f docker-compose.dev.yml exec recordtree-dev npm --prefix web run build
 ```
 
-## Run Backend And Frontend Dev Servers
+## Run The API And The Vite Dev Server
 
 Open two shells:
 
 ```bash
-docker compose -f docker-compose.dev.yml exec recordtree-dev uvicorn recordtree.web.api:app --host 0.0.0.0 --port 7647 --reload
+docker compose -f docker-compose.dev.yml exec recordtree-dev go run ./cmd/recordtree serve --host 0.0.0.0
 ```
 
 ```bash
-docker compose -f docker-compose.dev.yml exec recordtree-dev sh -c "cd web && npm run dev -- --host 0.0.0.0"
+docker compose -f docker-compose.dev.yml exec recordtree-dev npm --prefix web run dev -- --host 0.0.0.0
 ```
 
 Then open:
@@ -50,26 +50,25 @@ Then open:
 http://127.0.0.1:5173
 ```
 
-The Vite dev server proxies `/api` requests to the backend inside the same container.
+The Vite dev server passes `/api` requests on to the API inside the same container.
 
-Both published development ports bind to the host's loopback interface. Remote-access requirements follow [Docker deployment](../user-guide/docker.md#open-the-webui).
+Both published ports bind to the host's loopback interface. The rules for [remote access](../user-guide/docker.md#remote-access) apply here too.
 
-## Initialize Runtime Data
+## MEGA Login
 
-```bash
-docker compose -f docker-compose.dev.yml exec recordtree-dev recordtree init
-docker compose -f docker-compose.dev.yml exec recordtree-dev recordtree doctor
-```
-
-`recordtree doctor` should find `mega-whoami` and `mega-get`. MEGA login remains owned by MEGAcmd:
+`doctor` should find `mega-whoami` and `mega-get`. MEGA login remains owned by MEGAcmd:
 
 ```bash
+docker compose -f docker-compose.dev.yml exec recordtree-dev go run ./cmd/recordtree init
 docker compose -f docker-compose.dev.yml exec recordtree-dev mega-login
+docker compose -f docker-compose.dev.yml exec recordtree-dev go run ./cmd/recordtree doctor
 ```
 
 ## Notes
 
-Because the project root is bind-mounted into `/workspace`, Python source changes are visible immediately. If Python dependencies change, rebuild the image. If Node dependencies change, rebuild the image or run `npm ci` inside the container.
+The project root is mounted into `/workspace`, so the container uses the same `config/` as a program that runs on the host. Do not run both at once.
+
+After a change to `web/package-lock.json`, run `npm --prefix web ci` inside the container. Go downloads a new module on its own; rebuild the image to keep it.
 
 Stop the container with:
 

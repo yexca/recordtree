@@ -23,6 +23,6 @@ This documentation is organized by audience and stability.
 ## Development
 
 - [Local development](development/local.md)
-- [Docker WebUI runtime](development/docker.md)
-- [Development test container](development/test-container.md)
+- [Docker image](development/docker.md)
+- [Development container](development/test-container.md)
 - [CLI design documents](development/cli-design/README.md)
