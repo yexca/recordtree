@@ -16,6 +16,25 @@ Dependencies point inward from the CLI and WebUI API toward application services
 
 The WebUI job manager uses separate import and download thread pools. A condition variable admits download jobs in submission order against the configured limit. Settings update that limit without replacing executors or interrupting running work. User-facing scheduling rules are described in [Downloads](../user-guide/webui.md#downloads).
 
+## Go Program
+
+`cmd/recordtree` is the same application as one executable. Its packages under `internal/` keep the layers above:
+
+- CLI: `cli`, including `serve`, which runs the API and the WebUI until Ctrl+C or SIGTERM.
+- WebUI API: `httpapi`. `web/embed.go` adds the files of `web/dist` with the build tag `webui`; a program built without the tag serves only the API.
+- Application services: `app`, the only package that the CLI and the API call for work.
+- Importers and background work: `workbook`, `importer`, `transfer`, and `jobs`.
+- Domain helpers: `domain`.
+- Repositories and infrastructure: `store`, `config`, and `mega`.
+
+One `app.App` keeps the database open for the whole process. The API answers a request with invalid input with 422 and a readable `detail`, and refuses changes that a browser sends from another website.
+
+Build it with the WebUI after `make web-build`:
+
+```bash
+go build -tags webui -o recordtree ./cmd/recordtree
+```
+
 ## Key Decisions
 
 SQLite is used because the data set is local, relational, searchable, and large enough to benefit from indexes without requiring a server. The database is portable and easy to back up before large imports.
