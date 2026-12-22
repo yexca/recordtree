@@ -18,6 +18,7 @@ This documentation is organized by audience and stability.
 
 ## Release Notes
 
+- [RecordTree v0.2.0](releases/v0.2.0.md)
 - [RecordTree v0.1.0](releases/v0.1.0.md)
 
 ## Development

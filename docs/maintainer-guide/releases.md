@@ -34,11 +34,11 @@ The area title replaces a Markdown heading. Keep a blank line after
 
 ## Publish
 
-Tagging and pushing the approved commit starts publication. For version `0.1.0`, on a clean, synchronized `main` with a passing Full run:
+Tagging and pushing the approved commit starts publication. For version `0.2.0`, on a clean, synchronized `main` with a passing Full run:
 
 ```bash
-git tag -s v0.1.0 -m "RecordTree v0.1.0"
-git push origin refs/tags/v0.1.0
+git tag -s v0.2.0 -m "RecordTree v0.2.0"
+git push origin refs/tags/v0.2.0
 ```
 
 Before it publishes images, the Release workflow checks that the tag matches `recordtree --version`, that the release notes exist, that the commit is on `main`, and that Full passed for it. Image names, version tags, platform support, and deployment steps are defined in the [Docker guide](../user-guide/docker.md#images).

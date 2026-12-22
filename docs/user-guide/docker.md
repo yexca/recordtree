@@ -11,8 +11,8 @@ Each release publishes the image to Docker Hub and the GitHub Container Registry
 
 | Tag | Points to |
 | --- | --- |
-| `X.Y.Z`, for example `0.1.0` | That exact release |
-| `X.Y`, for example `0.1` | The newest patch release of that minor version |
+| `X.Y.Z`, for example `0.2.0` | That exact release |
+| `X.Y`, for example `0.2` | The newest patch release of that minor version |
 | `latest` | The newest release |
 
 The image is built for `linux/amd64` only, because it installs the amd64 MEGAcmd package.
@@ -39,7 +39,7 @@ The first start creates the configuration and the database.
 The file runs `yexca/recordtree:latest` unless the `RECORDTREE_IMAGE` variable names another image. To pin a release, so that an update happens only when you change the tag, put the variable in a `.env` file next to `docker-compose.yml`:
 
 ```text
-RECORDTREE_IMAGE=yexca/recordtree:0.1.0
+RECORDTREE_IMAGE=yexca/recordtree:0.2.0
 ```
 
 To update, change the tag (or keep `latest`) and run `docker compose pull` and `docker compose up -d` again. The host directories keep your data across the update.

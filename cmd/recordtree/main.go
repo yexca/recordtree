@@ -12,7 +12,7 @@ import (
 )
 
 // version is the version of RecordTree. The Release workflow compares it with the tag.
-const version = "0.1.0"
+const version = "0.2.0"
 
 // webUI is the built frontend. It stays nil without the build tag webui.
 var webUI fs.FS
