@@ -25,8 +25,8 @@ jobs:
         uses: ./.github/actions/setup-node
         with:
           cache: "false"
-      # actionlint is the only Go tool; its module downloads are small enough
-      # to fetch on every run.
+      # This job uses Go only for actionlint, whose module downloads are small
+      # enough to fetch on every run.
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
@@ -48,6 +48,22 @@ jobs:
         uses: ./.github/actions/setup-python
       - name: Run Python tests
         run: make ci-python
+
+  go:
+    name: Go
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+      - name: Run Go lint and tests
+        run: make ci-go
 
   web:
     name: Web
@@ -80,7 +96,7 @@ jobs:
   gate:
     name: Gate
     if: always()
-    needs: [style, python, web, docker]
+    needs: [style, python, go, web, docker]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
