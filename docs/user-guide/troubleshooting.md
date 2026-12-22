@@ -24,7 +24,7 @@ recordtree list-undownloaded --actor-id <actor-id>
 - "Could not stop the transfer, so it may continue in MEGAcmd": RecordTree could not run `mega-transfers`, which belongs in the folder of the configured `mega-get`. Pause or cancel the transfer yourself with `mega-transfers`, or let it finish; the next download of the link uses the file.
 - Refused to run a batch file (Windows): the configured MEGAcmd command is a custom `.bat` or `.cmd` file, and the link, output folder, or password contains a character that `cmd.exe` interprets. In `config/config.toml`, use the commands in the MEGAcmd installation folder instead.
 - "RecordTree does not accept changes from other websites": the reverse proxy in front of the WebUI replaces the `Host` header. [Pass the original one on](docker.md#remote-access).
-- Not logged in: run `mega-login`, then run `recordtree doctor`.
+- Not logged in: log in to MEGA [on this computer](cli.md#mega-login) or [in the container](docker.md#mega-login), then run `recordtree doctor`.
 - Insufficient disk space: change `--output`, free space, or adjust the safety margin in `config/config.toml`.
 
 ## Backups

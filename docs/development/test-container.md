@@ -56,11 +56,16 @@ Both published ports bind to the host's loopback interface. The rules for [remot
 
 ## MEGA Login
 
-`doctor` should find `mega-whoami` and `mega-get`. MEGA login remains owned by MEGAcmd:
+`doctor` should find `mega-whoami` and `mega-get`. MEGA login remains owned by MEGAcmd. Create the configuration and open the interactive shell of MEGAcmd, where you [enter the login](../user-guide/cli.md#mega-login):
 
 ```bash
 docker compose -f docker-compose.dev.yml exec recordtree-dev go run ./cmd/recordtree init
-docker compose -f docker-compose.dev.yml exec recordtree-dev mega-login
+docker compose -f docker-compose.dev.yml exec recordtree-dev mega-cmd
+```
+
+Then check the result:
+
+```bash
 docker compose -f docker-compose.dev.yml exec recordtree-dev go run ./cmd/recordtree doctor
 ```
 

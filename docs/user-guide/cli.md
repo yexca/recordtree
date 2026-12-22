@@ -65,14 +65,7 @@ Search commands are case-insensitive and default to a limit of 50 rows.
 
 ## Download
 
-Log in with MEGAcmd first:
-
-```bash
-mega-login
-recordtree doctor
-```
-
-Examples:
+[Log in to MEGA](#mega-login) first. Examples:
 
 ```bash
 recordtree download 123 --types mp4,m4a
@@ -94,6 +87,18 @@ When `--output` is omitted, downloads are stored under the configured downloads 
 With the default downloads root, this produces paths like `downloads/Actor Name/123/`.
 
 Each download attempt records item status in SQLite. When MEGAcmd runs, its streamed output is also written to `config/logs/downloads/download_<download_id>.log`.
+
+### MEGA Login
+
+Log in on the WebUI page **Settings > MEGAcmd**, or in the interactive shell of MEGAcmd. To open the shell, run `mega-cmd` on Linux or start **MEGAcmd** from the Start menu on Windows. Then enter:
+
+```text
+login <email>
+```
+
+The shell asks for the password, and for the two-factor code if the account uses one. The login stays active after you leave the shell with `exit`. Check it with `recordtree doctor`.
+
+Outside this shell, `mega-login` works only with the password as an argument, which can leave the password in your command history.
 
 ### Interrupted Downloads
 

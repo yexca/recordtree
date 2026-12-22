@@ -71,10 +71,15 @@ proxy_set_header Host $http_host;
 
 ## MEGA Login
 
-MEGA credentials are managed by MEGAcmd, not by RecordTree. You can log in from the WebUI Settings page or from the container shell. `doctor` checks the result:
+MEGA credentials are managed by MEGAcmd, not by RecordTree. Log in on the WebUI page **Settings > MEGAcmd**, or open the interactive shell of MEGAcmd in the container and [enter the login there](cli.md#mega-login):
 
 ```bash
-docker compose exec recordtree-web mega-login
+docker compose exec recordtree-web mega-cmd
+```
+
+`doctor` checks the result:
+
+```bash
 docker compose exec recordtree-web recordtree doctor
 ```
 
