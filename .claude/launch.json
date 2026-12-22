@@ -3,11 +3,10 @@
   "configurations": [
     {
       "name": "demo",
-      "runtimeExecutable": "uv",
+      "runtimeExecutable": "go",
       "runtimeArgs": [
         "run",
-        "python",
-        "scripts/seed_demo.py",
+        "./scripts/seed-demo",
         "--serve",
         "--port",
         "7648"
@@ -16,11 +15,11 @@
     },
     {
       "name": "api-dev",
-      "runtimeExecutable": "uv",
+      "runtimeExecutable": "go",
       "runtimeArgs": [
         "run",
-        "uvicorn",
-        "recordtree.web.api:app",
+        "./cmd/recordtree",
+        "serve",
         "--host",
         "127.0.0.1",
         "--port",

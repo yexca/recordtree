@@ -1,18 +1,13 @@
-FROM ghcr.io/astral-sh/uv:0.13.13 AS uv
+FROM golang:1.27-bookworm AS go
 
 FROM node:24-bookworm
 
-# uv installs the Python pinned in .python-version under /opt/uv-python and the
-# environment under /opt/venv, outside the /workspace bind mount.
-ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1 \
-    UV_NO_CACHE=1 \
-    UV_PYTHON_INSTALL_DIR=/opt/uv-python \
-    UV_PROJECT_ENVIRONMENT=/opt/venv \
-    UV_LINK_MODE=copy \
-    PATH="/opt/venv/bin:${PATH}"
+COPY --from=go /usr/local/go /usr/local/go
 
-COPY --from=uv /uv /usr/local/bin/uv
+# Modules and build results stay outside the /workspace bind mount.
+ENV GOTOOLCHAIN=local \
+    GOPATH=/go \
+    PATH="/go/bin:/usr/local/go/bin:${PATH}"
 
 WORKDIR /workspace
 
@@ -24,14 +19,11 @@ RUN apt-get update \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
 
-COPY pyproject.toml uv.lock .python-version README.md LICENSE ./
-COPY recordtree ./recordtree
-RUN uv sync --locked --extra web
+COPY go.mod go.sum ./
+RUN go mod download
 
 COPY web/package*.json ./web/
 RUN cd web && npm ci
-
-COPY . .
 
 EXPOSE 7647 5173
 
