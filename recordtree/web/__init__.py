@@ -1,2 +1,0 @@
-"""FastAPI WebUI backend package."""
-

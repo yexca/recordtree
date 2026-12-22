@@ -11,7 +11,7 @@ import {
   sensitivePaths,
 } from "./check-sensitive.mjs";
 
-const ownerFile = "recordtree/mega.py";
+const ownerFile = "internal/mega/mega.go";
 
 function endpointFor(host) {
   const endpoint = new URL("https://example.invalid");
@@ -332,7 +332,7 @@ test("allows the well-known private networks only as exact CIDR blocks", () => {
   const scan = (text) => {
     const findings = [];
     scanLine(
-      { file: "recordtree/example.py", line: 1, text },
+      { file: "internal/example.go", line: 1, text },
       findings,
       approvedAllowlist(),
     );
@@ -406,7 +406,7 @@ test("falls back to the built-in path rules without a root .gitignore", (t) => {
         ".env",
         ".env.example",
         "certs/server.pem",
-        "recordtree/app.py",
+        "internal/app/app.go",
       ],
       root,
     ),
