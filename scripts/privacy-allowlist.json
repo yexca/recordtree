@@ -53,8 +53,8 @@
     },
     {
       "url": "http://www.w3.org/2000/svg",
-      "files": ["web/index.html"],
-      "reason": "Standard SVG namespace identifier in the embedded favicon."
+      "files": ["web/index.html", "docs/images/how-it-works.svg"],
+      "reason": "Standard SVG namespace identifier in the embedded favicon and the README illustration."
     },
     {
       "url": "http://schemas.openxmlformats.org/**",

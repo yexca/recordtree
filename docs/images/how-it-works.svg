@@ -1,0 +1,94 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 400" role="img" aria-label="An Excel export is imported into RecordTree, searched there, and downloaded through MEGAcmd">
+  <style>
+    svg { --canvas: #f7f3ed; --card: #fbfaf7; --line: #ddd5cb; --ink: #302a26; --dim: #776d67; --bar: #cdc3b8; --track: #e3dcd2; --accent: #ad4f2f; --soft: #f3e9e3; --on-accent: #fbfaf7; --good: #248f50; --warn: #bb7908; }
+    @media (prefers-color-scheme: dark) {
+      svg { --canvas: #1a1715; --card: #221e1c; --line: #383431; --ink: #ebe6df; --dim: #a8a29c; --bar: #5d544f; --track: #383431; --accent: #ed9d78; --soft: #36291f; --on-accent: #1a1715; --good: #62d290; --warn: #f5c45a; }
+    }
+    text { fill: var(--ink); font-family: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif; font-size: 15px; }
+    .code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+    .title { font-family: Georgia, "Times New Roman", serif; font-size: 19px; font-weight: 700; }
+    .middle { text-anchor: middle; }
+    .dim { fill: var(--dim); }
+    .card { fill: var(--card); stroke: var(--line); stroke-width: 1.5; }
+    .line { fill: none; stroke: var(--line); stroke-width: 1.5; }
+    .bar { fill: var(--bar); }
+    .track { fill: var(--track); }
+    .soft { fill: var(--soft); }
+    .accent { fill: var(--accent); }
+    .good { fill: var(--good); }
+    .warn { fill: var(--warn); }
+    .arrow { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+    .check { fill: none; stroke: var(--on-accent); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .number { fill: var(--on-accent); font-weight: 700; text-anchor: middle; }
+  </style>
+
+  <rect width="960" height="400" rx="16" fill="var(--canvas)" />
+
+  <!-- The workbook -->
+  <rect class="card" x="40" y="110" width="170" height="180" rx="10" />
+  <path class="soft" d="M41 144v-24a9 9 0 0 1 9-9h150a9 9 0 0 1 9 9v24z" />
+  <path class="line" d="M40 144h170M40 180.500h170M40 217h170M40 253.500h170M97 110v180M153 110v180" />
+  <g class="accent">
+    <rect x="52" y="124" width="33" height="7" rx="3.5" /><rect x="109" y="124" width="32" height="7" rx="3.5" /><rect x="165" y="124" width="32" height="7" rx="3.5" />
+  </g>
+  <g class="bar">
+    <rect x="52" y="159" width="33" height="6" rx="3" /><rect x="109" y="159" width="24" height="6" rx="3" /><rect x="165" y="159" width="32" height="6" rx="3" />
+    <rect x="52" y="196" width="22" height="6" rx="3" /><rect x="109" y="196" width="32" height="6" rx="3" /><rect x="165" y="196" width="20" height="6" rx="3" />
+    <rect x="52" y="232" width="30" height="6" rx="3" /><rect x="109" y="232" width="20" height="6" rx="3" /><rect x="165" y="232" width="32" height="6" rx="3" />
+    <rect x="52" y="269" width="26" height="6" rx="3" /><rect x="109" y="269" width="32" height="6" rx="3" /><rect x="165" y="269" width="26" height="6" rx="3" />
+  </g>
+  <text class="code middle" x="125" y="320">.xlsx</text>
+
+  <!-- 1: import -->
+  <path class="arrow" d="M224 200h60M275 191l9 9l-9 9" />
+  <circle class="accent" cx="254" cy="170" r="13" /><text class="number" x="254" y="175.5">1</text>
+
+  <!-- The library -->
+  <g transform="translate(0 10)">
+  <rect class="card" x="300" y="36" width="360" height="309" rx="12" />
+  <g transform="translate(316 49) scale(.85)">
+    <rect class="soft" width="32" height="32" rx="8" />
+    <path d="M11 9.500v13M11 16h7.500M11 22.500h7.5" fill="none" stroke="var(--accent)" stroke-width="1.8" stroke-linecap="round" />
+    <circle class="accent" cx="11" cy="9.5" r="2.5" /><circle class="accent" cx="21" cy="16" r="2.5" /><circle class="accent" cx="21" cy="22.5" r="2.5" />
+  </g>
+  <text class="title" x="353" y="69">RecordTree</text>
+  <path class="line" d="M300 88h360" />
+
+  <!-- 2: search -->
+  <rect x="316" y="101" width="328" height="36" rx="8" fill="var(--canvas)" stroke="var(--line)" stroke-width="1.5" />
+  <g fill="none" stroke="var(--dim)" stroke-width="2" stroke-linecap="round"><circle cx="334" cy="117" r="5.5" /><path d="M338.5 121.500l4 4" /></g>
+  <rect class="bar" x="354" y="116" width="96" height="6" rx="3" />
+  <circle class="accent" cx="624" cy="119" r="13" /><text class="number" x="624" y="124.5">2</text>
+
+  <rect class="soft" x="301" y="189" width="358" height="78" />
+  <path class="line" d="M300 150h360M300 189h360M300 228h360M300 267h360M300 306h360" />
+  <g class="line">
+    <rect x="318" y="162" width="15" height="15" rx="4" /><rect x="318" y="279" width="15" height="15" rx="4" /><rect x="318" y="318" width="15" height="15" rx="4" />
+  </g>
+  <rect class="accent" x="318" y="201" width="15" height="15" rx="4" /><rect class="accent" x="318" y="240" width="15" height="15" rx="4" />
+  <path class="check" d="M321.5 208.500l3 3l5-6M321.5 247.500l3 3l5-6" />
+  <g class="bar">
+    <rect x="348" y="161" width="142" height="7" rx="3.5" /><rect x="348" y="200" width="112" height="7" rx="3.5" /><rect x="348" y="239" width="158" height="7" rx="3.5" /><rect x="348" y="278" width="96" height="7" rx="3.5" /><rect x="348" y="317" width="130" height="7" rx="3.5" />
+  </g>
+  <g class="track">
+    <rect x="348" y="173" width="80" height="5" rx="2.5" /><rect x="348" y="212" width="66" height="5" rx="2.5" /><rect x="348" y="251" width="90" height="5" rx="2.5" /><rect x="348" y="290" width="72" height="5" rx="2.5" /><rect x="348" y="329" width="60" height="5" rx="2.5" />
+    <rect x="556" y="166" width="86" height="7" rx="3.5" /><rect x="556" y="205" width="86" height="7" rx="3.5" /><rect x="556" y="244" width="86" height="7" rx="3.5" /><rect x="556" y="283" width="86" height="7" rx="3.5" /><rect x="556" y="322" width="86" height="7" rx="3.5" />
+  </g>
+  <rect class="good" x="556" y="166" width="86" height="7" rx="3.5" /><rect class="warn" x="556" y="205" width="52" height="7" rx="3.5" /><rect class="good" x="556" y="283" width="86" height="7" rx="3.5" />
+  </g>
+
+  <!-- 3: download -->
+  <path class="arrow" d="M674 200h62M727 191l9 9l-9 9" />
+  <circle class="accent" cx="705" cy="170" r="13" /><text class="number" x="705" y="175.5">3</text>
+  <text class="middle dim" x="705" y="229" style="font-size:13px">MEGAcmd</text>
+
+  <!-- The downloaded files -->
+  <path class="soft" stroke="var(--line)" stroke-width="1.5" d="M750 280V120a10 10 0 0 1 10-10h46l14 16h90a10 10 0 0 1 10 10v144a10 10 0 0 1-10 10H760a10 10 0 0 1-10-10z" />
+  <g class="card">
+    <rect x="766" y="144" width="138" height="36" rx="7" /><rect x="766" y="190" width="138" height="36" rx="7" /><rect x="766" y="236" width="138" height="36" rx="7" />
+  </g>
+  <text class="code" x="778" y="167">.mp4</text><text class="code" x="778" y="213">.mp4</text><text class="code" x="778" y="259">.m4a</text>
+  <g class="good"><circle cx="884" cy="162" r="9" /><circle cx="884" cy="208" r="9" /><circle cx="884" cy="254" r="9" /></g>
+  <path class="check" d="M880 162l3 3l5-6M880 208l3 3l5-6M880 254l3 3l5-6" />
+  <text class="code middle" x="835" y="320">downloads/</text>
+</svg>
