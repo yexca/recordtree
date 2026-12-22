@@ -247,12 +247,16 @@ type progressReporter struct {
 	reported   int64
 }
 
+// update reports a step of a phase. total is an estimate while the workbook is read, because a
+// sheet can hold more rows than it declares.
 func (r *progressReporter) update(phase string, completed, total int64) {
 	if r.report == nil {
 		return
 	}
+	atEnd := completed == total
+	total = max(total, completed)
 	step := max(1, total/progressSteps)
-	if phase == r.phase && completed != total && completed-r.reported < step {
+	if phase == r.phase && !atEnd && completed-r.reported < step {
 		return
 	}
 	r.phase, r.reported = phase, completed

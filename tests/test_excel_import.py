@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import re
+import zipfile
 
 from openpyxl import Workbook
 import pytest
@@ -382,3 +384,25 @@ def test_excel_row_with_an_empty_link_list_imports_without_links(tmp_path: Path,
     assert detail.title == "Pending upload"
     assert detail.links == []
     assert detail.downloaded == "unknown"
+
+
+@pytest.mark.parametrize("dimension", ["A1", "A1:L5", "A1:C21"])
+def test_rows_outside_the_declared_size_are_imported(tmp_path: Path, monkeypatch, dimension: str) -> None:
+    monkeypatch.chdir(tmp_path)
+    app = RecordTreeApp()
+    app.init()
+    rows = [_row(Stream_title=f"Title {index}") for index in range(20)]
+    complete, short = tmp_path / "complete.xlsx", tmp_path / "short.xlsx"
+    _save_workbook(complete, *rows)
+    with zipfile.ZipFile(complete) as source, zipfile.ZipFile(short, "w") as target:
+        for name in source.namelist():
+            data = source.read(name)
+            if name == "xl/worksheets/sheet1.xml":
+                data, count = re.subn(rb'<dimension ref="[^"]*"', f'<dimension ref="{dimension}"'.encode(), data)
+                assert count == 1
+            target.writestr(name, data)
+    app.import_file(complete)
+
+    stats = app.import_file(short).stats
+
+    assert (stats.total_rows, stats.unchanged_groups, stats.removed_groups) == (20, 20, 0)

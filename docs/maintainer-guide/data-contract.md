@@ -4,7 +4,7 @@ This document describes the workbook RecordTree imports and the rules that keep 
 
 ## Excel Workbook
 
-RecordTree imports one source: the Record Tree Excel export (`.xlsx` or `.xlsm`). The active sheet has one header row with these columns, matched by header without regard to case or order:
+RecordTree imports one source: the Record Tree Excel export (`.xlsx` or `.xlsm`). Every row of the active sheet is read, even beyond the size that the sheet declares, because an unread row would remove its record. The sheet has one header row with these columns, matched by header without regard to case or order:
 
 | Export header | Field | Row value |
 | --- | --- | --- |

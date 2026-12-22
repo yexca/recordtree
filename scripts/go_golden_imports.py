@@ -248,14 +248,17 @@ def _read(file: BinaryIO) -> dict[str, object]:
     """Reads the active sheet as ``ExcelImporter`` does. Empty rows and trailing empty cells are left out."""
     try:
         workbook = load_workbook(file, read_only=True, data_only=True)
+        last_row = workbook.active.max_row or 0
+        workbook.active.reset_dimensions()
         rows = []
-        for number, values in enumerate(workbook.active.iter_rows(values_only=True), start=1):
+        # Without a width, openpyxl cuts a row after the cell that comes last in the file.
+        for number, values in enumerate(workbook.active.iter_rows(max_col=200, values_only=True), start=1):
             cells = [_typed_cell(value) for value in values]
             while cells and cells[-1] is None:
                 cells.pop()
             if cells:
                 rows.append([number, *cells])
-        return {"last_row": workbook.active.max_row or 0, "rows": rows}
+        return {"last_row": last_row, "rows": rows}
     except Exception:  # openpyxl has no common error type for damaged files.
         return {"fails": True}
 

@@ -65,8 +65,8 @@ func (s *Sheet) Rows() iter.Seq2[Row, error] {
 				yield(Row{}, fmt.Errorf("read sheet after row %d: %w", last, err))
 				return
 			}
-			// A row that is out of order or outside of the declared size does not count.
-			if row.Number <= last || s.bounds.lastRow > 0 && row.Number > s.bounds.lastRow {
+			// A row that is out of order does not count.
+			if row.Number <= last {
 				continue
 			}
 			last = row.Number
@@ -90,7 +90,7 @@ func (s *Sheet) nextStart() (xml.StartElement, error) {
 	}
 }
 
-// readSheetHead reads up to the cells and keeps the size that the sheet declares.
+// readSheetHead reads up to the cells and keeps the last row that the sheet declares.
 func (s *Sheet) readSheetHead() error {
 	for {
 		element, err := s.nextStart()
@@ -104,7 +104,7 @@ func (s *Sheet) readSheetHead() error {
 		case "sheetData":
 			return nil
 		case "dimension":
-			if s.bounds, err = parseDimension(attribute(element, "ref")); err != nil {
+			if s.lastRow, err = declaredLastRow(attribute(element, "ref")); err != nil {
 				return err
 			}
 		}
@@ -152,9 +152,6 @@ func (s *Sheet) readCells(cells []any) ([]any, error) {
 			value, err := s.readCell(token)
 			if err != nil {
 				return cells, fmt.Errorf("cell %s: %w", reference, err)
-			}
-			if s.bounds.lastColumn > 0 && column > s.bounds.lastColumn {
-				continue
 			}
 			for len(cells) < column {
 				cells = append(cells, nil)
@@ -336,31 +333,24 @@ func attribute(element xml.StartElement, name string) string {
 	return ""
 }
 
-// dimension is the size that a sheet declares. 0 means unknown.
-type dimension struct {
-	lastRow    int64
-	lastColumn int
-}
+var dimensionPattern = regexp.MustCompile(`^\$?(?:[A-Za-z]{1,3})?\$?([0-9]+)?(?::\$?(?:[A-Za-z]{1,3})?\$?([0-9]+)?)?$`)
 
-var dimensionPattern = regexp.MustCompile(`^\$?([A-Za-z]{1,3})?\$?([0-9]+)?(?::\$?([A-Za-z]{1,3})?\$?([0-9]+)?)?$`)
-
-// parseDimension reads a range such as "A1:L20". A single cell is a range that ends there.
-func parseDimension(ref string) (dimension, error) {
+// declaredLastRow returns the last row of a range such as "A1:L20", or 0 for a range of whole
+// columns. A single cell is a range that ends there.
+func declaredLastRow(ref string) (int64, error) {
 	parts := dimensionPattern.FindStringSubmatch(ref)
 	if parts == nil {
-		return dimension{}, fmt.Errorf("invalid sheet dimension %q", ref)
+		return 0, fmt.Errorf("invalid sheet dimension %q", ref)
 	}
-	var size dimension
-	if column := cmp.Or(parts[3], parts[1]); column != "" {
-		size.lastColumn = columnNumber(column)
+	text := cmp.Or(parts[2], parts[1])
+	if text == "" {
+		return 0, nil
 	}
-	if row := cmp.Or(parts[4], parts[2]); row != "" {
-		var err error
-		if size.lastRow, err = strconv.ParseInt(row, 10, 64); err != nil {
-			return dimension{}, fmt.Errorf("invalid sheet dimension %q", ref)
-		}
+	row, err := strconv.ParseInt(text, 10, 64)
+	if err != nil {
+		return 0, fmt.Errorf("invalid sheet dimension %q", ref)
 	}
-	return size, nil
+	return row, nil
 }
 
 // cellColumn returns the column of a reference such as "B12", counted from 1.

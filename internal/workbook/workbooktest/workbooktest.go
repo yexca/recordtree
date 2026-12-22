@@ -23,10 +23,18 @@ const (
 // for an empty cell. Text is stored in the cells, as the Record Tree export stores it.
 func WriteRows(t testing.TB, path string, rows ...[]any) {
 	t.Helper()
-	var sheet strings.Builder
 	columns := 1
-	for i, row := range rows {
+	for _, row := range rows {
 		columns = max(columns, len(row))
+	}
+	WriteRowsDeclaring(t, path, fmt.Sprintf("A1:%c%d", 'A'+columns-1, max(len(rows), 1)), rows...)
+}
+
+// WriteRowsDeclaring is WriteRows for a sheet that declares the given size, right or wrong.
+func WriteRowsDeclaring(t testing.TB, path, dimension string, rows ...[]any) {
+	t.Helper()
+	var sheet strings.Builder
+	for i, row := range rows {
 		fmt.Fprintf(&sheet, `<row r="%d">`, i+1)
 		for column, value := range row {
 			reference := fmt.Sprintf("%c%d", 'A'+column, i+1)
@@ -57,8 +65,8 @@ func WriteRows(t testing.TB, path string, rows ...[]any) {
 		"xl/workbook.xml": `<workbook xmlns="` + mainNamespace + `" xmlns:r="` + officeNamespace +
 			`"><sheets><sheet name="Data" sheetId="1" r:id="rId1"/></sheets></workbook>`,
 		"xl/_rels/workbook.xml.rels": fmt.Sprintf(relationships, "worksheet", "worksheets/sheet1.xml"),
-		"xl/worksheets/sheet1.xml": fmt.Sprintf(`<worksheet xmlns="%s"><dimension ref="A1:%c%d"/><sheetData>%s</sheetData></worksheet>`,
-			mainNamespace, 'A'+columns-1, max(len(rows), 1), &sheet),
+		"xl/worksheets/sheet1.xml": fmt.Sprintf(`<worksheet xmlns="%s"><dimension ref="%s"/><sheetData>%s</sheetData></worksheet>`,
+			mainNamespace, dimension, &sheet),
 	})
 }
 

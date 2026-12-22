@@ -413,6 +413,24 @@ func TestMissingRowsAreRemovedAndRestored(t *testing.T) {
 	f.checkNames([]string{"Actor", "Gone", "Liked"}, []string{"Gone Source", "Source"})
 }
 
+// Every row counts, whatever size the sheet declares: an unread row would remove its record.
+func TestRowsOutsideTheDeclaredSizeAreImported(t *testing.T) {
+	f := newFixture(t)
+	rows := [][]any{headers}
+	for i := range 20 {
+		rows = append(rows, row(fmt.Sprint("Title ", i), links(fmt.Sprint(i, ".mp4"))))
+	}
+	f.checkStats(f.importRows(rows[1:]...), domain.ImportStats{TotalRows: 20, InsertedGroups: 20, InsertedLinks: 20})
+	for _, dimension := range []string{"A1:L5", "A1:C21", "A1"} {
+		workbooktest.WriteRowsDeclaring(t, f.path(), dimension, rows...)
+		result, err := Import(t.Context(), f.db, f.settings, f.path(), nil)
+		if err != nil {
+			t.Fatal(dimension, err)
+		}
+		f.checkStats(result, domain.ImportStats{TotalRows: 20, UnchangedGroups: 20})
+	}
+}
+
 func TestLinksMoveBetweenRows(t *testing.T) {
 	f := newFixture(t)
 	f.importRows(row("First", links("first.mp4", "moving.mp4")), row("Second", links("second.mp4")))
@@ -532,6 +550,15 @@ func TestProgressIsReportedInSteps(t *testing.T) {
 	reporter.update("Writing", 1002, 2000)
 	if len(got) != 202 || got[1] != "Reading 5/1000" || got[200] != "Reading 1000/1000" || got[201] != "Writing 1001/2000" {
 		t.Errorf("got %d reports: %q", len(got), got)
+	}
+
+	// A sheet can hold more rows than it declares.
+	got = nil
+	for row := range int64(100_000) {
+		reporter.update("Reading", row+1, 10)
+	}
+	if len(got) > 2000 || got[0] != "Reading 1/10" || !strings.HasPrefix(got[len(got)-1], "Reading 99") || strings.HasSuffix(got[len(got)-1], "/10") {
+		t.Errorf("got %d reports, from %q to %q", len(got), got[0], got[len(got)-1])
 	}
 }
 

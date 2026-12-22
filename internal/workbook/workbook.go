@@ -24,7 +24,7 @@ type Sheet struct {
 	sharedStrings []string
 	styles        []numberStyle // By style id.
 	epoch         time.Time     // Day 0 of date cells.
-	bounds        dimension
+	lastRow       int64         // As declared; 0 means unknown.
 }
 
 // relationship links a part of the package to another one.
@@ -61,8 +61,8 @@ func (s *Sheet) Close() error {
 }
 
 // LastRow returns the number of the last row that the sheet declares, or 0 when it declares none.
-// It is known before any row is read, and Rows stops there.
-func (s *Sheet) LastRow() int64 { return s.bounds.lastRow }
+// It is known before any row is read, and it can be wrong, so Rows does not stop there.
+func (s *Sheet) LastRow() int64 { return s.lastRow }
 
 func (s *Sheet) open() error {
 	packageParts, err := s.relationships("")

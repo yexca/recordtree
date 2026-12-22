@@ -54,6 +54,8 @@ class ExcelImporter:
         workbook = load_workbook(path, read_only=True, data_only=True)
         try:
             sheet = workbook.active
+            # The size that a sheet declares can be too small. An unread row would remove its record.
+            sheet.reset_dimensions()
             rows = sheet.iter_rows(values_only=True)
             try:
                 header_row = next(rows)

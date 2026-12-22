@@ -1165,7 +1165,8 @@ class _ImportProgressReporter:
     def __call__(self, phase: str, completed_rows: int, total_rows: int | None) -> None:
         if self.callback is None:
             return
-        step = max(1, (total_rows or 0) // IMPORT_PROGRESS_STEPS) if total_rows else 1
+        # A sheet can hold more rows than it declares.
+        step = max(1, max(total_rows or 0, completed_rows) // IMPORT_PROGRESS_STEPS)
         is_new_phase = phase != self.phase
         if not is_new_phase and completed_rows != total_rows and completed_rows - self.last_reported < step:
             return
