@@ -360,6 +360,38 @@ func TestCommandThatDoesNotStartIsAFailedCommand(t *testing.T) {
 	}
 }
 
+// This test changes commandTimeout, so it does not run in parallel with others.
+func TestOnlyDownloadsHaveNoTimeLimit(t *testing.T) {
+	usual := commandTimeout
+	commandTimeout = 2 * time.Second
+	defer func() { commandTimeout = usual }()
+	fake := megatest.Install(t)
+	gate, held := megatest.NewGate(t), megatest.NewGate(t)
+	silent := megatest.Reply{Gate: gate.Address(), Hold: true}
+	fake.SetScript(megatest.Script{
+		Whoami: silent, Login: silent, Logout: silent, Get: map[string]megatest.Reply{testLink: {Gate: held.Address(), Hold: true}},
+	})
+	download := make(chan domain.MegaCommandResult, 1)
+	go func() {
+		result, err := Get(t.Context(), fake.Command("mega-get"), testLink, fake.Dir, nil)
+		if err != nil {
+			t.Error(err)
+		}
+		download <- result
+	}()
+	command := held.Arrive()
+	// Each of the others runs into its limit while the download goes on.
+	const timedOut = "Command timed out after 2 seconds."
+	status := must[domain.MegaLoginStatus](t)(CheckLogin(t.Context(), fake.Command("mega-whoami")))
+	equal(t, "mega-whoami", status, domain.MegaLoginStatus{ExitCode: 1, Message: timedOut})
+	login := must[domain.MegaCommandResult](t)(Login(t.Context(), fake.Command("mega-login"), "user@example.com", "synthetic", ""))
+	equal(t, "mega-login", login.Stderr, timedOut)
+	logout := must[domain.MegaCommandResult](t)(Logout(t.Context(), fake.Command("mega-logout")))
+	equal(t, "mega-logout", logout.Stderr, timedOut)
+	command.Release()
+	equal(t, "mega-get", <-download, domain.MegaCommandResult{})
+}
+
 func TestCommandTimesOut(t *testing.T) {
 	t.Parallel()
 	fake := megatest.Install(t)

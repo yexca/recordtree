@@ -22,9 +22,10 @@ import (
 	"github.com/yexca/recordtree/internal/domain"
 )
 
+// commandTimeout ends every command except a download. Tests shorten it.
+var commandTimeout = 30 * time.Second
+
 const (
-	// commandTimeout ends every command except a download.
-	commandTimeout = 30 * time.Second
 	// pipeDelay is how long the output may stay open after a command ended. On Windows MEGAcmd's
 	// server inherits the output of the command that started it and never closes it.
 	pipeDelay = 2 * time.Second

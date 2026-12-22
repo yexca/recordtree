@@ -462,6 +462,13 @@ func TestResumeDownloadsTheRest(t *testing.T) {
 	equal(t, "records", batch["result"].(object)["selected_count"], 1.0)
 }
 
+func TestActorDownloadTakesThreeRecordsByDefault(t *testing.T) {
+	a := setupWith(t, apptest.Larger())
+	actor := call[[]domain.ActorSummary](a, "GET", "/api/actors?query=Other", "", 200)[0]
+	batch := a.job(call[startedJob](a, "POST", "/api/downloads/actor", fmt.Sprintf(`{"actor_id": %d}`, actor.ID), 200))
+	equal(t, "records", batch["result"].(object)["selected_count"], 3.0)
+}
+
 // The settings page and an edit of the file both change how many downloads run.
 func TestDownloadLimitFollowsTheConfiguration(t *testing.T) {
 	a := setup(t)
@@ -509,7 +516,12 @@ func TestMegaAccount(t *testing.T) {
 		t.Errorf("got %s", answer)
 	}
 	equal(t, "command", a.Fake.Calls()[0], []string{"login", "--auth-code=123456", "--", "user@example.com", "synthetic"})
-	call[domain.MegaAccountStatus](a, "POST", "/api/mega/logout", "", 200)
+	a.Fake.SetScript(megatest.Script{Whoami: megatest.Reply{Stderr: "Not logged in.\n", Exit: 57}})
+	a.Fake.Calls()
+	if status := call[domain.MegaAccountStatus](a, "POST", "/api/mega/logout", "", 200); status.Login.LoggedIn {
+		t.Errorf("got %+v after the logout", status)
+	}
+	equal(t, "commands of the logout", a.Fake.Calls(), [][]string{{"logout"}, {"whoami"}})
 }
 
 func TestBackupCanBeDownloaded(t *testing.T) {
@@ -637,5 +649,239 @@ func TestServeStartsWithAnUnusableConfiguration(t *testing.T) {
 	stop()
 	if err := <-ended; err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestHealthAndInit(t *testing.T) {
+	a := setup(t)
+	equal(t, "health", call[object](a, "GET", "/api/health", "", 200), object{"status": "ok"})
+	created := call[domain.InitResult](a, "POST", "/api/init", "", 200)
+	equal(t, "schema version", created.SchemaVersion, "3")
+	equal(t, "database", created.DatabasePath, filepath.Join(a.Dir, "config", "recordtree.sqlite3"))
+}
+
+func TestActorRoutes(t *testing.T) {
+	a := setup(t)
+	names := func(path string) (names []string) {
+		for _, actor := range call[[]domain.ActorSummary](a, "GET", path, "", 200) {
+			names = append(names, fmt.Sprint(actor.Name, " ", actor.RecordCount))
+		}
+		return names
+	}
+	equal(t, "search", names("/api/actors?query=api"), []string{"API Actor 1"})
+	equal(t, "search with a limit", len(names("/api/actors?limit=2")), 2)
+	page := func(query string) (names []string) {
+		for _, actor := range call[domain.ActorPage](a, "GET", "/api/actors/page?"+query, "", 200).Items {
+			names = append(names, actor.Name)
+		}
+		return names
+	}
+	equal(t, "page with a name", page("query=API"), []string{"API Actor"})
+	equal(t, "sorted page", page("sort=name_desc"), []string{"夜空みらい", "API Actor", "alpha"})
+	equal(t, "second page", page("page=2&page_size=2"), []string{"夜空みらい"})
+	call[failure](a, "GET", "/api/actors/page?sort=bogus", "", 400)
+
+	call[domain.ActorSummary](a, "PUT", "/api/actors/2/favorite", "", 200)
+	actor := call[domain.ActorSummary](a, "GET", "/api/actors/2", "", 200)
+	equal(t, "one actor", []any{actor.Name, actor.IsFavorite, actor.RecordCount}, []any{"夜空みらい", true, int64(2)})
+	equal(t, "records", ids(call[[]domain.RecordSummary](a, "GET", "/api/actors/2/records", "", 200)), []int64{2, 4})
+	equal(t, "records with a limit", ids(call[[]domain.RecordSummary](a, "GET", "/api/actors/2/records?limit=1", "", 200)), []int64{2})
+}
+
+func TestPlatformRoutes(t *testing.T) {
+	a := setup(t)
+	found := call[[]domain.SourceSummary](a, "GET", "/api/platforms?query=NICO", "", 200)
+	if len(found) != 1 || found[0].Name != "niconico" || found[0].RecordCount != 2 {
+		t.Fatalf("got %+v", found)
+	}
+	path := fmt.Sprint("/api/platforms/", found[0].ID)
+	equal(t, "one platform", call[domain.SourceSummary](a, "GET", path, "", 200), found[0])
+	equal(t, "records", ids(call[[]domain.RecordSummary](a, "GET", path+"/records", "", 200)), []int64{3, 1})
+	equal(t, "records with a limit", ids(call[[]domain.RecordSummary](a, "GET", path+"/records?limit=1", "", 200)), []int64{3})
+	equal(t, "search with a limit", len(call[[]domain.SourceSummary](a, "GET", "/api/platforms?limit=1", "", 200)), 1)
+	page := call[domain.SourcePage](a, "GET", "/api/platforms/page?query=nico", "", 200)
+	if page.Total != 1 || page.Items[0].Name != "niconico" || page.Items[0].RecordCount != 2 {
+		t.Errorf("got the page %+v", page)
+	}
+	equal(t, "second page", len(call[domain.SourcePage](a, "GET", "/api/platforms/page?page=2&page_size=1", "", 200).Items), 1)
+	equal(t, "counts", call[map[string]int](a, "GET", fmt.Sprint("/api/platforms/undownloaded-counts?ids=", found[0].ID), "", 200),
+		map[string]int{fmt.Sprint(found[0].ID): 2})
+	call[failure](a, "GET", "/api/platforms/999", "", 404)
+}
+
+func TestSearchAndPlanSkipDownloadedLinks(t *testing.T) {
+	a := setup(t)
+	search := func(path string) []int64 { return ids(call[[]domain.RecordSummary](a, "GET", path, "", 200)) }
+	equal(t, "title", search("/api/records/search/title?query=asmr"), []int64{1})
+	equal(t, "source", search("/api/records/search/source?query=nico&limit=1"), []int64{3})
+
+	a.job(call[startedJob](a, "POST", "/api/downloads", `{"record_id_or_key": "1", "types": "mp4"}`, 200))
+	a.job(call[startedJob](a, "POST", "/api/downloads", `{"record_id_or_key": "2"}`, 200))
+	plan := call[domain.DownloadPlan](a, "POST", "/api/records/1/download-plan", `{"types": ["mp4", "m4a"], "only_undownloaded": true}`, 200)
+	if len(plan.SelectedLinks) != 1 || *plan.SelectedLinks[0].FileType != ".m4a" {
+		t.Errorf("got the links %+v", plan.SelectedLinks)
+	}
+	equal(t, "undownloaded records", ids(call[domain.RecordPage](a, "GET", "/api/records?only_undownloaded=true", "", 200).Items), []int64{3, 1, 4})
+	equal(t, "all records", ids(call[domain.RecordPage](a, "GET", "/api/records?only_undownloaded=false", "", 200).Items), []int64{3, 2, 1, 4})
+}
+
+func TestSettingsKeepTheirFields(t *testing.T) {
+	a := setup(t)
+	want := object{
+		"max_concurrent_downloads": 4.0, "folder_template": "{title_safe}", "safety_margin_percent": 7.0,
+		"minimum_free_space_mb": 2048.0, "include_par2_by_default": true,
+	}
+	body, err := json.Marshal(object{"download": want})
+	if err != nil {
+		t.Fatal(err)
+	}
+	equal(t, "answer", call[object](a, "PUT", "/api/settings", string(body), 200)["download"], any(want))
+	settings := call[object](a, "GET", "/api/settings", "", 200)
+	equal(t, "settings", settings["download"], any(want))
+	if variables, ok := settings["variables"].(object); !ok || variables["title_safe"] == nil {
+		t.Errorf("got the variables %v", settings["variables"])
+	}
+}
+
+// An actor batch and a resumed download take their place in the same queue.
+func TestDownloadLimitHoldsForBatchesAndResumes(t *testing.T) {
+	a := setup(t)
+	a.Script(map[string]megatest.Reply{apptest.Link(1): {Exit: 1}})
+	failed := a.job(call[startedJob](a, "POST", "/api/downloads", `{"record_id_or_key": "1", "types": "mp4"}`, 200))
+	resume := fmt.Sprintf("/api/downloads/%v/resume", failed["result"].(object)["download_id"])
+
+	gate := megatest.NewGate(t)
+	held := megatest.Reply{Gate: gate.Address(), Hold: true}
+	a.Script(map[string]megatest.Reply{apptest.Link(1): held, apptest.Link(4): held, apptest.Link(5): held})
+	status := func(job startedJob) any { return call[object](a, "GET", "/api/jobs/"+job.JobID, "", 200)["status"] }
+	for _, start := range []struct{ path, body string }{{"/api/downloads/actor", `{"actor_id": 2, "count": 1}`}, {resume, ""}} {
+		if err := a.jobs.SetMaxDownloads(8); err != nil {
+			t.Fatal(err)
+		}
+		a.Configure(func(settings *config.Config) { settings.MaxConcurrentDownloads = 1 })
+		first := call[startedJob](a, "POST", "/api/downloads", `{"record_id_or_key": "3", "types": "zip"}`, 200)
+		one := gate.Arrive()
+		if err := a.jobs.SetMaxDownloads(8); err != nil { // Only the request itself can bring the limit back.
+			t.Fatal(err)
+		}
+		second := call[startedJob](a, "POST", start.path, start.body, 200)
+		equal(t, start.path, []any{status(first), status(second)}, []any{"running", "queued"})
+		one.Release()
+		gate.Arrive().Release()
+		a.job(second)
+	}
+}
+
+func TestMaintenanceRoutes(t *testing.T) {
+	a := setup(t)
+	summary := func() domain.MaintenanceSummary {
+		return call[domain.MaintenanceSummary](a, "GET", "/api/maintenance/summary", "", 200)
+	}
+	before := summary()
+	if before.LatestBackup != nil || before.Stats.TotalRecordGroups != 4 || len(before.Checks) == 0 {
+		t.Errorf("got the summary %+v", before)
+	}
+	equal(t, "backups", len(call[[]domain.BackupSummary](a, "GET", "/api/maintenance/backups", "", 200)), 0)
+	first := call[domain.BackupSummary](a, "POST", "/api/maintenance/backup", "", 200)
+	// The names of backups hold their time in seconds.
+	older := filepath.Join(filepath.Dir(first.Path), "recordtree-20200101T000000Z.sqlite3")
+	if err := os.Rename(first.Path, older); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(older, time.Unix(0, 0), time.Unix(0, 0)); err != nil {
+		t.Fatal(err)
+	}
+	newest := call[domain.BackupSummary](a, "POST", "/api/maintenance/backup", "", 200)
+	var paths []string
+	for _, backup := range call[[]domain.BackupSummary](a, "GET", "/api/maintenance/backups", "", 200) {
+		paths = append(paths, backup.Path)
+	}
+	equal(t, "backups, newest first", paths, []string{newest.Path, older})
+	if latest := summary().LatestBackup; latest == nil || latest.Path != newest.Path {
+		t.Errorf("got the latest backup %+v", latest)
+	}
+
+	if integrity := call[domain.IntegrityResult](a, "POST", "/api/maintenance/integrity-check", "", 200); !integrity.OK || integrity.QuickCheck != "ok" {
+		t.Errorf("got %+v", integrity)
+	}
+	equal(t, "orphans", call[domain.OrphanReport](a, "GET", "/api/maintenance/orphans", "", 200), domain.OrphanReport{OK: true})
+	// The page shows the messages.
+	for action, word := range map[string]string{"analyze": "refreshed", "vacuum": "vacuum"} {
+		result := call[domain.MaintenanceActionResult](a, "POST", "/api/maintenance/"+action, "", 200)
+		if !result.OK || !strings.Contains(strings.ToLower(result.Message), word) {
+			t.Errorf("%s: got %+v", action, result)
+		}
+	}
+}
+
+func TestImportHistory(t *testing.T) {
+	a := setup(t)
+	records := append(apptest.Sample(), apptest.Record{Actor: "New actor", Date: "2026-13-01", Title: "Impossible date", FirstFile: 20, Files: []string{"mp4"}})
+	workbook, err := os.ReadFile(a.WriteWorkbook("changed.xlsx", records))
+	if err != nil {
+		t.Fatal(err)
+	}
+	upload := func(name string, content []byte) object {
+		_, data := a.upload(name, content)
+		var started startedJob
+		if err := json.Unmarshal(data, &started); err != nil {
+			t.Fatal(err)
+		}
+		return a.job(started)
+	}
+	progress := upload("changed.xlsx", workbook)["progress"].(object)
+	if progress["phase"] != "Writing" || progress["total_rows"] == 0.0 || progress["completed_rows"] != progress["total_rows"] {
+		t.Errorf("got the progress %v at the end", progress)
+	}
+	equal(t, "status of a damaged file", upload("damaged.xlsx", []byte("no workbook"))["status"], "failed")
+
+	failed := call[domain.ImportPage](a, "GET", "/api/imports?status=failed", "", 200)
+	if failed.Total != 1 || failed.Items[0].ID != 3 || !strings.HasSuffix(failed.Items[0].SourceFileName, "_damaged.xlsx") {
+		t.Errorf("got the failed imports %+v", failed)
+	}
+	equal(t, "second page", call[domain.ImportPage](a, "GET", "/api/imports?page=2&page_size=2", "", 200).Items[0].ID, int64(1))
+	if notes := failed.Items[0].Notes; notes == nil || *notes == "" {
+		t.Error("the failed import does not say why it failed")
+	}
+	one := call[domain.ImportDetail](a, "GET", "/api/imports/2", "", 200)
+	if one.ID != 2 || one.Status != "completed_with_errors" || one.ErrorCount != 1 {
+		t.Errorf("got the import %+v", one)
+	}
+	errors := call[domain.ImportErrorPage](a, "GET", "/api/imports/2/errors", "", 200)
+	if errors.Total != 1 || *errors.Items[0].RowNumber != 6 || errors.Items[0].ErrorType != "date_invalid" {
+		t.Errorf("got the errors %+v", errors)
+	}
+	for _, path := range []string{"/api/imports/999", "/api/imports/999/errors"} {
+		equal(t, path, call[failure](a, "GET", path, "", 404).Error, "NotFoundError")
+	}
+}
+
+func TestDownloadHistory(t *testing.T) {
+	a := setup(t)
+	folder := filepath.Join(a.Dir, "chosen folder")
+	a.Script(map[string]megatest.Reply{apptest.Link(5): {Stderr: "broken\n", Exit: 9}})
+	a.job(call[startedJob](a, "POST", "/api/downloads", `{"record_id_or_key": "2"}`, 200))
+	body, err := json.Marshal(object{"record_id_or_key": "3", "types": "zip", "output": folder})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.job(call[startedJob](a, "POST", "/api/downloads", string(body), 200))
+
+	failed := call[domain.DownloadPage](a, "GET", "/api/downloads?status=failed", "", 200)
+	if failed.Total != 1 || failed.Items[0].RecordTitle != "Beta [draft] title" || failed.Items[0].FailedCount != 1 {
+		t.Fatalf("got the failed downloads %+v", failed)
+	}
+	equal(t, "downloads of a record", call[domain.DownloadPage](a, "GET", "/api/downloads?record_id=2", "", 200).Items[0].ID, int64(1))
+	one := call[domain.DownloadDetail](a, "GET", "/api/downloads/2", "", 200)
+	equal(t, "folder", one.OutputDir, folder)
+	if one.Actor != "alpha" || one.RequestJSON == nil || one.LogPath == nil {
+		t.Errorf("got the download %+v", one)
+	}
+	items := call[[]domain.DownloadItemDetail](a, "GET", "/api/downloads/2/items", "", 200)
+	if len(items) != 1 || items[0].LinkID != 5 || items[0].Status != "failed" {
+		t.Errorf("got the items %+v", items)
+	}
+	for _, path := range []string{"/api/downloads/999", "/api/downloads/999/items", "/api/downloads/999/log"} {
+		equal(t, path, call[failure](a, "GET", path, "", 404).Error, "NotFoundError")
 	}
 }

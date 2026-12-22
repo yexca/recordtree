@@ -363,7 +363,7 @@ def _cell(reference: str, value: object) -> str:
 
 
 def _export(*rows: Row, headers: list[str] = EXPORT_HEADERS) -> Parts:
-    table: list[list[object]] = [list(headers), *([row.get(header) for header in headers] for row in rows)]
+    table: list[list[object]] = [list(headers), *([{key.upper(): value for key, value in row.items()}.get(header.upper()) for header in headers] for row in rows)]
     lines = []
     for number, line in enumerate(table, 1):
         cells = "".join(_cell(f"{get_column_letter(column)}{number}", value) for column, value in enumerate(line, 1))

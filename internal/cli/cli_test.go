@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -91,6 +92,14 @@ func TestWrongCommandLinesAreExplained(t *testing.T) {
 	start(t, "", "--help").check(t, 0, "Available Commands:", "")
 }
 
+func TestVersion(t *testing.T) {
+	var out strings.Builder
+	program := Program{Version: "1.2.3", Stdout: &out, Stderr: &out}
+	// The release workflow compares this text with the tag.
+	equal(t, "exit code", program.Run(t.Context(), []string{"--version"}), 0)
+	equal(t, "output", out.String(), "recordtree version 1.2.3\n")
+}
+
 func TestExitCodesOfErrors(t *testing.T) {
 	e := setup(t)
 	for line, want := range map[string]struct {
@@ -149,6 +158,7 @@ func TestSearchCommandsAndTheirAliases(t *testing.T) {
 			equal(t, "ids", id.FindAllString(start(t, "", strings.Fields(line)...).stdout, -1), want)
 		})
 	}
+	start(t, "", "search-actor", "api").check(t, 0, "API Actor", "")
 	start(t, "", "info", "4").check(t, 0, "source         -\n", "")
 	start(t, "", "stats").check(t, 0, "Active links               8\n", "")
 }
@@ -302,6 +312,18 @@ func TestDownloadExitCodes(t *testing.T) {
 	e.Fake.SetScript(megatest.Script{Whoami: megatest.Reply{Stderr: "Not logged in.\n", Exit: 57}})
 	start(t, "", "download", "3", "--yes").check(t, 5, "Status        blocked\n", "")
 	start(t, "", "download", "--actor", "3", "--yes").check(t, 5, "blocked", "")
+}
+
+func TestActorDownloadTakesThreeRecordsByDefault(t *testing.T) {
+	e := setupWith(t, apptest.Larger())
+	service := app.New()
+	defer service.Close()
+	actors, err := service.SearchActors(t.Context(), "Other", 1)
+	if err != nil || len(actors) != 1 {
+		t.Fatal(actors, err)
+	}
+	start(t, "", "download", "--actor", fmt.Sprint(actors[0].ID), "--yes").check(t, 0, "Actor download summary", "")
+	equal(t, "number of downloads", len(e.Fake.Links()), 3)
 }
 
 func TestCtrlCInterruptsADownload(t *testing.T) {

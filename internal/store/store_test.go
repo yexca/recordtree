@@ -122,8 +122,26 @@ func TestSchemaEqualsPythonSchema(t *testing.T) {
 func TestInitializeSchemaKeepsExistingData(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "library.sqlite3")
 	db := openEmpty(t, path)
-	write(t, db, func(tx *Tx) { addRecord(t, tx, testRecord("Actor A", "Title", "Source", nil, "a")) })
+	write(t, db, func(tx *Tx) {
+		groupID, links := addRecord(t, tx, testRecord("Actor A", "Title", "Source", nil, "a"))
+		addCompletedDownload(t, tx, groupID, links[0])
+		if err := tx.SetActorFavorite(t.Context(), 1, true); err != nil {
+			t.Fatal(err)
+		}
+		importID, err := tx.CreateImport(t.Context(), "library.xlsx", 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := tx.AddImportError(t.Context(), importID, &domain.ImportRowError{ErrorType: "date_invalid", Message: "Synthetic"}); err != nil {
+			t.Fatal(err)
+		}
+	})
 	before := dumpTables(t, db)
+	for _, table := range before {
+		if len(table) == 1 { // Only its name.
+			t.Errorf("%v is empty, so the test says nothing about it", table[0])
+		}
+	}
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}

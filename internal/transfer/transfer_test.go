@@ -397,6 +397,81 @@ func TestDeclinedDownloadIsRecordedAsCancelled(t *testing.T) {
 	if _, err := os.Stat(e.settings.DownloadsDir); err == nil {
 		t.Error("a declined download created its folder")
 	}
+	request, err := e.ResumeRequest(t.Context(), result.DownloadID)
+	equal(t, "error", err, nil)
+	equal(t, "status of the resumed download", e.download(request, Hooks{}).Status, "completed")
+}
+
+func TestConfiguredMarginDecidesWhetherADownloadStarts(t *testing.T) {
+	t.Parallel()
+	e := setup(t)
+	e.settings.SafetyMarginPercent, e.settings.SafetyMarginMinMB = 50, 0
+	e.saveSettings()
+	for free, status := range map[int64]string{899: "blocked", 900: "completed"} {
+		*e.disk = fakeDisk(free)
+		equal(t, fmt.Sprint("status with ", free, " free bytes"), e.download(Request{Record: e.record, IncludePar2: true}, Hooks{}).Status, status)
+	}
+}
+
+func TestLinkWithoutATypeIsDownloaded(t *testing.T) {
+	t.Parallel()
+	e := setup(t)
+	id, _ := e.addRecord("Another Actor", "Unknown type", domain.LinkItem{MegaURL: url("first")}, domain.LinkItem{MegaURL: url("second"), FileType: new(".zip")})
+	record, err := e.db.GetRecord(t.Context(), fmt.Sprint(id))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The source key names a record like its id does. The exit code of a download is that of its last link.
+	e.script(map[string]megatest.Reply{url("first"): {Exit: 9}})
+	result := e.download(Request{Record: record.SourceKey}, Hooks{})
+	equal(t, "links", e.fake.Links(), []string{url("first"), url("second")})
+	equal(t, "row", e.row(result.DownloadID), row{"failed", "0", "completed=1 failed=1", []string{"failed 9 -", "completed 0 -"}})
+
+	e.script(nil)
+	request, err := e.ResumeRequest(t.Context(), result.DownloadID)
+	equal(t, "error", err, nil)
+	equal(t, "resumed record", request.Record, record.SourceKey)
+	e.download(request, Hooks{})
+	equal(t, "links", e.fake.Links(), []string{url("first"), url("second")})
+}
+
+func TestLogKeepsTheWholeOutput(t *testing.T) {
+	t.Parallel()
+	e := setup(t)
+	var output strings.Builder
+	for i := range 100_000 {
+		fmt.Fprintf(&output, "line %06d\n", i)
+	}
+	e.script(map[string]megatest.Reply{url(1): {Stdout: output.String()}})
+	result := e.download(Request{Record: e.record, Types: new("mp4")}, Hooks{})
+	log, err := e.Log(t.Context(), result.DownloadID)
+	if err != nil || log != output.String() {
+		t.Errorf("the log has %d of %d characters, %v", len(log), output.Len(), err)
+	}
+	if message := e.row(result.DownloadID).Items[0]; len(message) > 5000 {
+		t.Errorf("the message of the item has %d characters", len(message))
+	}
+}
+
+// The folder settings can change between a download and its resumption.
+func TestResumedDownloadKeepsItsFolder(t *testing.T) {
+	t.Parallel()
+	e := setup(t)
+	for name, output := range map[string]string{"chosen": filepath.Join(e.dir, "chosen"), "configured": ""} {
+		e.settings.FolderTemplate = "{title_safe}"
+		e.saveSettings()
+		e.script(map[string]megatest.Reply{url(1): {Exit: 9}})
+		first := e.download(Request{Record: e.record, Types: new("mp4"), Output: output}, Hooks{})
+		e.settings.FolderTemplate = "{source}"
+		e.saveSettings()
+		e.script(nil)
+		request, err := e.ResumeRequest(t.Context(), first.DownloadID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		second := e.download(request, Hooks{})
+		equal(t, name, []string{second.Status, second.OutputDir}, []string{"completed", first.OutputDir})
+	}
 }
 
 func TestRefusedLinkFailsAloneAndSaysWhy(t *testing.T) {
@@ -574,6 +649,7 @@ func TestActorBatch(t *testing.T) {
 	equal(t, "rest", statuses(batch(t.Context(), ActorRequest{Count: 5})), []string{"completed", "completed"})
 	nothing := batch(t.Context(), ActorRequest{Count: 5})
 	equal(t, "selected", nothing.SelectedCount, int64(0))
+	equal(t, "results", len(nothing.Results), 0)
 	equal(t, "message", *nothing.Message, fmt.Sprintf("No undownloaded records found for actor id %d.", actors[0].ID))
 
 	_, err = e.DownloadActor(t.Context(), ActorRequest{ActorID: 999, Count: 3}, Hooks{})
