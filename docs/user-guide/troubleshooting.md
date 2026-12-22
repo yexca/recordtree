@@ -17,6 +17,8 @@ recordtree list-undownloaded --actor-id <actor-id>
 - Database uses an unsupported schema version: follow the [schema version rules](../maintainer-guide/data-contract.md#schema-version) to choose a compatible release or initialize a database for an unsupported older format.
 - Import row errors: check `config/logs/import_<import_id>_errors.csv`.
 - MEGAcmd missing: install MEGAcmd and ensure `mega-get` and `mega-whoami` are on `PATH`, or configure executable paths in `config/config.toml`.
+- MEGA link contains a double quote: the link in the workbook is damaged. Correct it and import the workbook again.
+- Refused to run a batch file (Windows): the configured MEGAcmd command is a custom `.bat` or `.cmd` file, and the link, output folder, or password contains a character that `cmd.exe` interprets. In `config/config.toml`, use the commands in the MEGAcmd installation folder instead.
 - Not logged in: run `mega-login`, then run `recordtree doctor`.
 - Insufficient disk space: change `--output`, free space, or adjust the safety margin in `config/config.toml`.
 

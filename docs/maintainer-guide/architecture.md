@@ -26,4 +26,11 @@ Download status is authoritative at the link level. A record group can be `all`,
 
 Default download output is built from the configured downloads root plus a relative folder template. The default template is `{actor_safe_name}/{record_group_id}`.
 
+Links come from the workbook and are not trusted, so `recordtree/mega.py` keeps a link from adding commands or arguments of its own:
+
+- On Windows, MEGAcmd's commands are batch files, and Windows runs a batch file through `cmd.exe` even with `shell=False`. For `mega-get.bat`, `mega-login.bat`, `mega-logout.bat`, and `mega-whoami.bat` next to `MEGAclient.exe`, RecordTree runs `MEGAclient.exe` with the same command directly. Any other `.bat` or `.cmd` file gets only arguments without characters that `cmd.exe` interprets.
+- On every platform, a link that contains a double quote is refused. MEGAcmd joins its arguments into one line and splits it again at quotes, so such a link could choose another output folder.
+
+A refused link fails its download item with the reason, and the other links of the download continue.
+
 MEGA credentials are not stored by this application. The tool checks MEGAcmd login state with `mega-whoami` and runs `mega-get` only after preflight checks pass.

@@ -4,7 +4,10 @@ import io
 from pathlib import Path
 import subprocess
 
+import pytest
+
 from recordtree import mega
+from recordtree.exceptions import ExternalToolError, ValidationError
 
 
 class Completed:
@@ -168,3 +171,130 @@ def test_logout_runs_mega_logout(monkeypatch) -> None:
 
     assert result.exit_code == 0
     assert calls == [["mega-logout"]]
+
+
+def _record_commands(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
+    """Fake both ways mega.py starts a process and return the argument lists it used."""
+    calls: list[list[str]] = []
+
+    def fake_run(args, shell, **_kwargs):
+        assert shell is False
+        calls.append(args)
+        return Completed(0)
+
+    class FakeProcess:
+        def __init__(self, args, shell, **_kwargs):
+            assert shell is False
+            calls.append(args)
+            self.stdout = io.StringIO("")
+            self.stderr = io.StringIO("")
+
+        def wait(self):
+            return 0
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    monkeypatch.setattr(subprocess, "Popen", FakeProcess)
+    return calls
+
+
+def _executable(directory: Path, name: str) -> str:
+    path = directory / name
+    path.write_text("synthetic\n", encoding="utf-8")
+    return str(path)
+
+
+def test_windows_megacmd_wrappers_run_the_client_directly(monkeypatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(mega, "IS_WINDOWS", True)
+    calls = _record_commands(monkeypatch)
+    client = _executable(tmp_path, "MEGAclient.exe")
+    mega_get = _executable(tmp_path, "mega-get.bat")
+    link = "https://example.invalid/file/%PATH%&echo^<id>|#<key>"
+    special_chars = 'a%PATH%&"^|b'
+
+    mega.check_login(_executable(tmp_path, "mega-whoami.BAT"))
+    mega.login_account(_executable(tmp_path, "mega-login.bat"), "user@example.com", special_chars, "123456")
+    mega.logout_account(_executable(tmp_path, "mega-logout.bat"))
+    mega.download_link(mega_get, link, tmp_path)
+    mega.download_link(mega_get, link, tmp_path, output_callback=lambda _chunk: None)
+
+    assert calls == [
+        [client, "whoami"],
+        [client, "login", "user@example.com", special_chars, "--auth-code=123456"],
+        [client, "logout"],
+        [client, "get", link, str(tmp_path)],
+        [client, "get", link, str(tmp_path)],
+    ]
+
+
+@pytest.mark.parametrize(
+    ("name", "unsafe"),
+    [
+        *(("mega-get.bat", unsafe) for unsafe in ["&", "|", "<", ">", "^", "%PATH%", "\n"]),
+        *((name, "&") for name in ["mega-get.cmd", "custom.BAT", "custom.bat. "]),
+    ],
+)
+def test_windows_refuses_unsafe_arguments_for_other_batch_files(
+    monkeypatch, tmp_path: Path, name: str, unsafe: str
+) -> None:
+    monkeypatch.setattr(mega, "IS_WINDOWS", True)
+    calls = _record_commands(monkeypatch)
+    link = f"https://example.invalid/file/{unsafe}secret"
+
+    for output_callback in (None, lambda _chunk: None):
+        with pytest.raises(ExternalToolError, match="cmd.exe") as error:
+            mega.download_link(str(tmp_path / name), link, tmp_path, output_callback=output_callback)
+        assert "secret" not in str(error.value)
+
+    assert calls == []
+
+
+def test_windows_refuses_unsafe_password_for_other_batch_files(monkeypatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(mega, "IS_WINDOWS", True)
+    calls = _record_commands(monkeypatch)
+
+    with pytest.raises(ExternalToolError) as error:
+        mega.login_account(str(tmp_path / "mega-login.cmd"), "user@example.com", 'my"secret')
+
+    assert calls == []
+    assert "secret" not in str(error.value)
+
+
+def test_windows_passes_safe_arguments_to_other_batch_files(monkeypatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(mega, "IS_WINDOWS", True)
+    calls = _record_commands(monkeypatch)
+    # A client next to a batch file that is not a MEGAcmd wrapper does not change what runs.
+    _executable(tmp_path, "MEGAclient.exe")
+    custom = _executable(tmp_path, "custom.cmd")
+    # Older links separate their parts with "!".
+    link = "https://example.invalid/#!id!key"
+
+    mega.download_link(custom, link, tmp_path)
+
+    assert calls == [[custom, link, str(tmp_path)]]
+
+
+@pytest.mark.parametrize(("is_windows", "name"), [(True, "mega-get.exe"), (False, "mega-get"), (False, "mega-get.bat")])
+def test_commands_that_bypass_cmd_exe_are_unchanged(monkeypatch, tmp_path: Path, is_windows: bool, name: str) -> None:
+    monkeypatch.setattr(mega, "IS_WINDOWS", is_windows)
+    calls = _record_commands(monkeypatch)
+    _executable(tmp_path, "MEGAclient.exe")
+    mega_get = _executable(tmp_path, name)
+    link = "https://example.invalid/file/%PATH%&<id>#<key>"
+
+    mega.download_link(mega_get, link, tmp_path)
+
+    assert calls == [[mega_get, link, str(tmp_path)]]
+
+
+@pytest.mark.parametrize("is_windows", [True, False])
+def test_download_refuses_a_link_that_megacmd_would_split(monkeypatch, tmp_path: Path, is_windows: bool) -> None:
+    monkeypatch.setattr(mega, "IS_WINDOWS", is_windows)
+    calls = _record_commands(monkeypatch)
+    _executable(tmp_path, "MEGAclient.exe")
+    mega_get = _executable(tmp_path, "mega-get.bat")
+
+    with pytest.raises(ValidationError, match="double quote") as error:
+        mega.download_link(mega_get, 'https://example.invalid/file" other-folder --password=', tmp_path)
+
+    assert calls == []
+    assert "example.invalid" not in str(error.value)
