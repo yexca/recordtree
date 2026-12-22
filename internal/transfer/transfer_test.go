@@ -114,6 +114,15 @@ func (e *environment) addRecord(actor, title string, links ...domain.LinkItem) (
 	return id, linkIDs
 }
 
+func (e *environment) actorID(name string) int64 {
+	e.t.Helper()
+	actors, err := e.db.SearchActors(e.t.Context(), name, 1)
+	if err != nil || len(actors) != 1 {
+		e.t.Fatal(actors, err)
+	}
+	return actors[0].ID
+}
+
 // addDownload records an attempt of one link with the same status for both.
 func (e *environment) addDownload(recordID, linkID int64, status string) (id int64) {
 	e.t.Helper()
@@ -609,13 +618,10 @@ func TestActorBatch(t *testing.T) {
 		id, _ := e.addRecord("Batch Actor", fmt.Sprint("Batch title ", i), domain.LinkItem{MegaURL: url(fmt.Sprint("batch/", i)), FileType: new(".mp4")})
 		ids = append(ids, fmt.Sprint(id))
 	}
-	actors, err := e.db.SearchActors(t.Context(), "Batch Actor", 1)
-	if err != nil || len(actors) != 1 {
-		t.Fatal(actors, err)
-	}
+	actorID := e.actorID("Batch Actor")
 	batch := func(ctx context.Context, request ActorRequest) domain.ActorDownloadResult {
 		t.Helper()
-		request.ActorID = actors[0].ID
+		request.ActorID = actorID
 		result, err := e.DownloadActor(ctx, request, Hooks{})
 		if err != nil {
 			t.Fatal(err)
@@ -650,9 +656,9 @@ func TestActorBatch(t *testing.T) {
 	nothing := batch(t.Context(), ActorRequest{Count: 5})
 	equal(t, "selected", nothing.SelectedCount, int64(0))
 	equal(t, "results", len(nothing.Results), 0)
-	equal(t, "message", *nothing.Message, fmt.Sprintf("No undownloaded records found for actor id %d.", actors[0].ID))
+	equal(t, "message", *nothing.Message, fmt.Sprintf("No undownloaded records found for actor id %d.", actorID))
 
-	_, err = e.DownloadActor(t.Context(), ActorRequest{ActorID: 999, Count: 3}, Hooks{})
+	_, err := e.DownloadActor(t.Context(), ActorRequest{ActorID: 999, Count: 3}, Hooks{})
 	wantError[*domain.NotFoundError](t, err, "999")
 }
 
@@ -677,13 +683,10 @@ func TestActorBatchSkipsRecordsWithNothingToDownload(t *testing.T) {
 	partial, partialLinks := e.addRecord("Skip Actor", "Only par2 left", link("done", ".mp4"), link("left", ".par2"))
 	e.addDownload(partial, partialLinks[0], "completed")
 	e.addRecord("Skip Actor", "Only par2", link("par2", ".par2"))
-	actors, err := e.db.SearchActors(t.Context(), "Skip Actor", 1)
-	if err != nil || len(actors) != 1 {
-		t.Fatal(actors, err)
-	}
+	actorID := e.actorID("Skip Actor")
 	batch := func(request ActorRequest, hooks Hooks) domain.ActorDownloadResult {
 		t.Helper()
-		request.ActorID = actors[0].ID
+		request.ActorID = actorID
 		result, err := e.DownloadActor(t.Context(), request, hooks)
 		if err != nil {
 			t.Fatal(err)
@@ -699,7 +702,7 @@ func TestActorBatchSkipsRecordsWithNothingToDownload(t *testing.T) {
 	none := batch(ActorRequest{Count: 5, Types: new("zip")}, Hooks{})
 	equal(t, "nothing selected", []any{none.SelectedCount, len(none.Results)}, []any{int64(0), 0})
 	equal(t, "message", *none.Message, fmt.Sprintf(
-		"Nothing to download for actor id %d: the file type settings exclude every undownloaded link.", actors[0].ID))
+		"Nothing to download for actor id %d: the file type settings exclude every undownloaded link.", actorID))
 
 	// A record that another download finishes while the batch runs does not end the batch.
 	all := batch(ActorRequest{Count: 5, IncludePar2: true}, Hooks{Confirm: func(plan *domain.DownloadPlan) bool {
@@ -712,7 +715,8 @@ func TestActorBatchSkipsRecordsWithNothingToDownload(t *testing.T) {
 	equal(t, "links", e.fake.Links(), []string{url("par2"), url("left"), url("oldest")})
 }
 
-func TestRequestJSONEqualsPython(t *testing.T) {
+// Libraries hold requests in this form.
+func TestRequestJSON(t *testing.T) {
 	t.Parallel()
 	for want, request := range map[string]Request{
 		`{"include_par2": false, "kind": "record", "link_ids": null, "only_undownloaded": false, "output": "/图书/a\"b", "record_id_or_key": "1", "types": null}`: {Record: "1"},

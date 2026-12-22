@@ -2,14 +2,10 @@
 package apptest
 
 import (
-	"database/sql"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	_ "modernc.org/sqlite"
 
 	"github.com/yexca/recordtree/internal/config"
 	"github.com/yexca/recordtree/internal/mega/megatest"
@@ -61,35 +57,6 @@ func (e *Environment) Configure(change func(settings *config.Config)) {
 	}
 }
 
-// Copy returns another folder with the same configuration and library, for another program that
-// works like the one under test.
-func (e *Environment) Copy() (dir string) {
-	e.t.Helper()
-	dir, err := config.AbsolutePath(e.t.TempDir())
-	if err != nil {
-		e.t.Fatal(err)
-	}
-	if err := os.Mkdir(filepath.Join(dir, "config"), 0o777); err != nil {
-		e.t.Fatal(err)
-	}
-	settings, err := os.ReadFile(filepath.Join(e.Dir, "config", "config.toml"))
-	if err != nil {
-		e.t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "config", "config.toml"), settings, 0o666); err != nil {
-		e.t.Fatal(err)
-	}
-	db, err := sql.Open("sqlite", filepath.Join(e.Dir, "config", "recordtree.sqlite3"))
-	if err != nil {
-		e.t.Fatal(err)
-	}
-	defer db.Close()
-	if _, err := db.Exec("VACUUM INTO ?", filepath.Join(dir, "config", "recordtree.sqlite3")); err != nil {
-		e.t.Fatal(err)
-	}
-	return dir
-}
-
 // Script sets what mega-get does for each link of the sample, with a logged-in account.
 func (e *Environment) Script(replies map[string]megatest.Reply) {
 	e.t.Helper()
@@ -117,8 +84,7 @@ func Sample() []Record {
 	}
 }
 
-// Larger returns the sample with more records behind it, so that an import can leave one out without
-// being refused.
+// Larger returns the sample with ten records of one more actor behind it.
 func Larger() []Record {
 	records := Sample()
 	for i := range 10 {

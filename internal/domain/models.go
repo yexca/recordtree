@@ -4,8 +4,8 @@ import (
 	"encoding/json/v2"
 )
 
-// The JSON names of these types are the API contract: they equal the field names of the Python
-// dataclasses in recordtree/models.py, in the same order. A pointer is a value that can be null.
+// The JSON names of these types are the API contract, which the WebUI repeats in web/src/api/types.ts.
+// A pointer is a value that can be null.
 
 // LinkItem is one MEGA link of an imported row.
 type LinkItem struct {

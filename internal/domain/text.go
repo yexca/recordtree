@@ -15,18 +15,18 @@ import (
 // only ASCII whitespace.
 const spaceClass = `[\x{9}-\x{d}\x{1c}-\x{20}\x{85}\x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}]`
 
-// IsSpace reports whether Python's str.strip removes r. Unlike unicode.IsSpace it accepts the
+// IsSpace reports whether r is whitespace that Strip removes. Unlike unicode.IsSpace it accepts the
 // separators U+001C to U+001F.
 func IsSpace(r rune) bool {
 	return unicode.IsSpace(r) || r >= 0x1c && r <= 0x1f
 }
 
-// Strip removes leading and trailing whitespace like Python's str.strip.
+// Strip removes leading and trailing whitespace.
 func Strip(text string) string {
 	return strings.TrimFunc(text, IsSpace)
 }
 
-// CaseFold folds text like Python's str.casefold. The table is fixed because source keys are
+// CaseFold folds text so that its comparison ignores letter case. The table is fixed because source keys are
 // hashes of folded text, so a newer Unicode version must not change them.
 func CaseFold(text string) string {
 	var folded strings.Builder
@@ -61,7 +61,8 @@ func ParseInteger(text string) (int64, bool) {
 }
 
 // CleanText returns the stripped text of a workbook cell or JSON value, or nil when the value is
-// nil, NaN, or blank. Numbers, booleans, and times are written the way Python's str writes them.
+// nil, NaN, or blank. Source keys and stored values depend on how it writes
+// numbers, booleans ("True"), and times ("2026-01-02 00:00:00").
 func CleanText(value any) *string {
 	if number, ok := value.(float64); ok && math.IsNaN(number) {
 		return nil
@@ -91,7 +92,7 @@ func NormalizeFileType(fileName string) *string {
 	return new("." + extension)
 }
 
-// textOf writes value like Python's str.
+// textOf writes a value for CleanText.
 func textOf(value any) string {
 	switch value := value.(type) {
 	case nil:

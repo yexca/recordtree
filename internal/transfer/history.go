@@ -14,8 +14,8 @@ import (
 	"github.com/yexca/recordtree/internal/store"
 )
 
-// formatRequest returns the request_json of a download, which resumes it later. The text is the
-// same as the one Python writes: sorted keys with spaces after the separators.
+// formatRequest returns the request_json of a download, which resumes it later. Its keys are
+// sorted, with spaces after the separators.
 func formatRequest(request Request, outputDir string) (string, error) {
 	linkIDs := optionalList(request.LinkIDs)
 	if linkIDs != nil {

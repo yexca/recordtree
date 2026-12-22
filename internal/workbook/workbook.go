@@ -1,7 +1,7 @@
 // Package workbook reads the active sheet of an .xlsx or .xlsm file as a stream of rows.
 //
-// It reads values the way openpyxl 3.1.5 does in read-only mode with data_only, because the values
-// of a row decide which stored record it updates.
+// The values of a row decide which stored record it updates, so a cell must keep the value that it
+// has here. testdata/workbook.json records these values.
 package workbook
 
 import (

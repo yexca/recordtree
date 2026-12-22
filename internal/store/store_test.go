@@ -108,17 +108,6 @@ func equal(t testing.TB, what string, got, want any) {
 	}
 }
 
-func TestSchemaEqualsPythonSchema(t *testing.T) {
-	python, err := os.ReadFile(filepath.Join("..", "..", "recordtree", "schema.sql"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Git may check out the Python file with CRLF, which Python reads as LF.
-	if want := strings.ReplaceAll(string(python), "\r\n", "\n"); schemaSQL != want {
-		t.Error("internal/store/schema.sql differs from recordtree/schema.sql; copy it again")
-	}
-}
-
 func TestInitializeSchemaKeepsExistingData(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "library.sqlite3")
 	db := openEmpty(t, path)

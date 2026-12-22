@@ -266,8 +266,8 @@ func (s *Sheet) readSharedStrings(d *xml.Decoder) error {
 			if err != nil {
 				return err
 			}
-			// openpyxl removes the escape of an underscore from shared strings and leaves other
-			// escapes, such as _x000D_, as they are written.
+			// Only the escape of an underscore is removed. Other escapes, such as _x000D_, stay as they
+			// are written.
 			s.sharedStrings = append(s.sharedStrings, strings.ReplaceAll(text, "x005F_", ""))
 		}
 	}

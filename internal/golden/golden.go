@@ -1,5 +1,4 @@
-// Package golden compares results with those that scripts/go_golden.py recorded from the Python
-// code. Only tests use it.
+// Package golden compares results with those recorded in the testdata directory. Only tests use it.
 package golden
 
 import (
@@ -32,7 +31,7 @@ func Load[T any](t testing.TB, name string) T {
 	return value
 }
 
-// Outcome is what a Python call returned or raised.
+// Outcome is the recorded result or error of a call.
 type Outcome struct {
 	Result jsontext.Value `json:"result"`
 	Error  *struct {
@@ -41,7 +40,7 @@ type Outcome struct {
 	} `json:"error"`
 }
 
-// Check reports a difference between the outcome and what the Go code returned.
+// Check reports a difference between the outcome and what a call returned.
 func (o Outcome) Check(t testing.TB, result any, err error) {
 	t.Helper()
 	if o.Error != nil {
@@ -75,7 +74,7 @@ func (o Outcome) Check(t testing.TB, result any, err error) {
 	}
 }
 
-// typeName returns the name of an error type without its package, as Python names it.
+// typeName returns the name of an error type without its package.
 func typeName(err error) string {
 	name := fmt.Sprintf("%T", err)
 	return name[strings.LastIndexByte(name, '.')+1:]

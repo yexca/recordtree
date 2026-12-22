@@ -278,8 +278,7 @@ func TestFailedJobReleasesItsPlace(t *testing.T) {
 	})
 }
 
-// TestJobJSON holds the JSON to the one Python writes. The comparison with the Python code itself
-// is in internal/transfer.
+// The WebUI reads this JSON.
 func TestJobJSON(t *testing.T) {
 	variable := regexp.MustCompile(`[0-9a-f]{32}|\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}\+00:00`)
 	synctest.Test(t, func(t *testing.T) {

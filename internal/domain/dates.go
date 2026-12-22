@@ -27,7 +27,7 @@ var dateSeparators = strings.NewReplacer("/", "-", ".", "-")
 // NormalizeDate returns the date of a workbook cell or of user input as YYYY-MM-DD, or nil when
 // the value is nil, NaN, or blank. It accepts times, the forms "2026-1-2", "2026/1/2", "2026.1.2",
 // and "2026年1月2日", the first three with an optional clock time, and the ISO 8601 forms that
-// Python's datetime.fromisoformat accepts. Anything else is a ValidationError.
+// parseISODate accepts. Anything else is a ValidationError.
 //
 // Excel serial dates are not guessed: a number counts as its digits, so 20260102 is a date.
 func NormalizeDate(value any) (*string, error) {
@@ -75,9 +75,8 @@ func calendarDate(year, month, day int) (time.Time, bool) {
 	return date, year >= 1 && date.Year() == year && int(date.Month()) == month && date.Day() == day
 }
 
-// parseISODate returns the date of an ISO 8601 text. It accepts exactly what
-// datetime.fromisoformat accepts in Python 3.12: calendar and week dates in basic and extended
-// form, then any single separator character and a clock time with an optional UTC offset.
+// parseISODate returns the date of an ISO 8601 text. It accepts calendar and
+// week dates in basic and extended form, then any single separator character and a clock time with an optional UTC offset.
 func parseISODate(text string) (time.Time, bool) {
 	if len(text) < 7 {
 		return time.Time{}, false
@@ -198,7 +197,7 @@ type isoClock struct{ hour, minute, second int }
 
 func (c isoClock) valid() bool { return c.hour < 24 && c.minute < 60 && c.second < 60 }
 
-// parseISOClock reads the clock time that is all of text. Like CPython, it ignores one stray
+// parseISOClock reads the clock time that is all of text. It ignores one stray
 // character before a zone, and lets a colon, or nothing in the basic form, start the fraction.
 func parseISOClock(text string, zoneFollows bool) (isoClock, bool) {
 	var clock isoClock

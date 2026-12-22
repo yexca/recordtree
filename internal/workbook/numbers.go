@@ -47,7 +47,7 @@ func (s *Sheet) readStyles(d *xml.Decoder) error {
 	return nil
 }
 
-// builtinDateFormats holds the predefined formats for dates and times that openpyxl knows. A file
+// builtinDateFormats holds the predefined formats for dates and times. A file
 // refers to them without repeating their code.
 var builtinDateFormats = map[int]string{
 	14: "mm-dd-yy", 15: "d-mmm-yy", 16: "d-mmm", 17: "mmm-yy", 18: "h:mm AM/PM", 19: "h:mm:ss AM/PM", 20: "h:mm", 21: "h:mm:ss",
@@ -149,7 +149,7 @@ func fractionText(clock time.Duration) string {
 	return ""
 }
 
-// durationText writes a duration like Python's timedelta: "2 days, 1:02:03".
+// durationText writes a duration in the form "2 days, 1:02:03".
 func durationText(days float64) string {
 	day := math.Floor(days)
 	microseconds := math.RoundToEven((days - day) * (24 * 60 * 60) * 1e6)

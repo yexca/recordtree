@@ -696,8 +696,7 @@ func TestProgressIsReportedInSteps(t *testing.T) {
 	}
 }
 
-// TestUnusualJSON has input that makes the Python importer fail as a whole, or that it
-// stores in the notation of Python.
+// Values that no other test has, and how the errors quote them.
 func TestUnusualJSON(t *testing.T) {
 	for text, want := range map[string]string{
 		`{"MEGALinks": [{"MEGALinks": "https://example.invalid/a", "Size": Infinity}]}`:                     "mega_size_invalid: null",

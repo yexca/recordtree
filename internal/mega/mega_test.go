@@ -144,7 +144,6 @@ func TestGetStreamsOutput(t *testing.T) {
 }
 
 func TestTextStreamDecodesAnyDivisionOfTheBytes(t *testing.T) {
-	// The results are those of Python's text mode with errors="replace".
 	for input, want := range map[string][]string{
 		"":                                 nil,
 		"a\nb":                             {"a\n", "b"},

@@ -18,7 +18,7 @@ import (
 	"github.com/yexca/recordtree/internal/workbook/workbooktest"
 )
 
-// goldenWorkbooks holds workbooks and what openpyxl reads from them.
+// goldenWorkbooks holds workbooks and what the reader returns for them.
 type goldenWorkbooks struct {
 	Parts map[string]string `json:"parts"` // Where a case does not replace them.
 	Cases []struct {
@@ -30,7 +30,7 @@ type goldenWorkbooks struct {
 	} `json:"cases"`
 }
 
-func TestReaderMatchesOpenpyxl(t *testing.T) {
+func TestGoldenWorkbooks(t *testing.T) {
 	want := golden.Load[goldenWorkbooks](t, "workbook.json")
 	for _, c := range want.Cases {
 		t.Run(c.Name, func(t *testing.T) {

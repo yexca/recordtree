@@ -6,7 +6,6 @@ import (
 	"testing"
 )
 
-// Python also reads some dates in digits of other scripts.
 func TestNormalizeDateAcceptsOnlyASCIIDigits(t *testing.T) {
 	text := "２０２６年1月2日"
 	if got, err := NormalizeDate(text); err == nil {
