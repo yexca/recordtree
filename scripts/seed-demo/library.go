@@ -126,7 +126,7 @@ func (r record) row() ([]any, error) {
 			video += link.Size
 		}
 	}
-	size := func(bytes int64) string { return fmt.Sprintf("%.2f GB", float64(bytes)/gigabyte) }
+	size := func(bytes int64) string { return fmt.Sprintf("%.2f MB", float64(bytes)/(1<<20)) }
 	return []any{
 		r.actor, r.date, r.title, r.date, r.note, "[" + r.actor + "] " + r.title, nil, r.platform, string(links), size(video), size(audio),
 	}, nil
