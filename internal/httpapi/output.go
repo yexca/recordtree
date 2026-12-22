@@ -56,6 +56,9 @@ func describe(err error) (status int, answer failure) {
 	if failed, ok := errors.AsType[*domain.ExternalToolError](err); ok {
 		return http.StatusInternalServerError, failure{failed.Message, "ExternalToolError"}
 	}
+	if failed, ok := errors.AsType[*domain.DatabaseBusyError](err); ok {
+		return http.StatusServiceUnavailable, failure{failed.Error(), "DatabaseBusyError"}
+	}
 	if errors.Is(err, jobs.ErrShutdown) {
 		return http.StatusServiceUnavailable, failure{jobs.ErrShutdown.Error() + ".", "ShutdownError"}
 	}

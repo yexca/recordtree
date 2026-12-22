@@ -49,6 +49,18 @@ func TestDamagedLibraryIsReported(t *testing.T) {
 	equal(t, "foreign key violations", violations, int64(3+4+6+7+8))
 }
 
+func TestVacuumExplainsAnotherWriter(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "library.sqlite3")
+	db, other := openEmpty(t, path), open(t, path) // SQLite treats them like two processes.
+	execute(t, db, `PRAGMA busy_timeout = 0`)
+	write(t, other, func(*Tx) {
+		wantError[*domain.DatabaseBusyError](t, db.Vacuum(t.Context()), "Another RecordTree process")
+	})
+	if err := db.Vacuum(t.Context()); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestHugePageIsBehindEveryRow(t *testing.T) {
 	for _, page := range []int64{math.MaxInt64 / 50, math.MaxInt64} {
 		limit, offset, err := NormalizePage(page, 50)

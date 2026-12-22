@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json/v2"
 	"fmt"
 	"io"
@@ -290,7 +291,9 @@ func TestPlanAcceptsTypesAsTextOrList(t *testing.T) {
 
 func TestImportUploadsAWorkbook(t *testing.T) {
 	a := setup(t)
-	workbook, err := os.ReadFile(a.WriteWorkbook("changed.xlsx", apptest.Sample()[:2]))
+	workbook, err := os.ReadFile(a.WriteWorkbook("changed.xlsx", append(apptest.Sample(), apptest.Record{
+		Actor: "New actor", Date: "2026-03-01", Title: "New title", FirstFile: 20, Files: []string{"mp4"},
+	})))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -305,12 +308,12 @@ func TestImportUploadsAWorkbook(t *testing.T) {
 	job := a.job(started)
 	result, _ := job["result"].(object)
 	equal(t, "status", job["status"], "completed")
-	equal(t, "removed records", result["stats"].(object)["removed_groups"], 2.0)
+	equal(t, "new records", result["stats"].(object)["inserted_groups"], 1.0)
 	source := result["source_path"].(string)
 	if filepath.Dir(source) != filepath.Join(a.Dir, "cache", "uploads") || !strings.HasSuffix(source, "_unsafe fixture.xlsx") {
 		t.Errorf("the upload was saved as %s", source)
 	}
-	equal(t, "records", call[domain.StatsResult](a, "GET", "/api/stats", "", 200).TotalRecordGroups, int64(2))
+	equal(t, "records", call[domain.StatsResult](a, "GET", "/api/stats", "", 200).TotalRecordGroups, int64(5))
 }
 
 func TestImportRefusesOtherUploads(t *testing.T) {
@@ -376,6 +379,37 @@ func TestDownloadJobStreamsItsOutput(t *testing.T) {
 	equal(t, "listed jobs", len(call[[]object](a, "GET", "/api/jobs?kind=download&active=false", "", 200)), 1)
 	equal(t, "active jobs", len(call[[]object](a, "GET", "/api/jobs?active=true", "", 200)), 0)
 	equal(t, "status", call[domain.RecordDetail](a, "GET", "/api/records/1", "", 200).Downloaded, "partial")
+}
+
+// An import on the command line can write while the server runs.
+func TestDownloadFinishesAfterAnotherWriter(t *testing.T) {
+	a := setup(t)
+	gate := megatest.NewGate(t)
+	a.Script(map[string]megatest.Reply{apptest.Link(4): {Gate: gate.Address(), Hold: true}})
+	started := call[startedJob](a, "POST", "/api/downloads", `{"record_id_or_key": "2"}`, 200)
+	command := gate.Arrive()
+
+	// SQLite treats another connection like another process.
+	database, err := sql.Open("sqlite", filepath.Join(a.Dir, "config", "recordtree.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	database.SetMaxOpenConns(1)
+	if _, err := database.ExecContext(t.Context(), `BEGIN IMMEDIATE`); err != nil {
+		t.Fatal(err)
+	}
+	command.Release()
+	for _, path := range []string{"/api/stats", "/api/records", "/api/records/2", "/api/downloads"} {
+		call[object](a, "GET", path, "", 200)
+	}
+	equal(t, "status during the other write", call[object](a, "GET", "/api/jobs/"+started.JobID, "", 200)["status"], "running")
+	if _, err := database.ExecContext(t.Context(), `ROLLBACK`); err != nil {
+		t.Fatal(err)
+	}
+
+	equal(t, "status", a.job(started)["status"], "completed")
+	equal(t, "record", call[domain.RecordDetail](a, "GET", "/api/records/2", "", 200).Downloaded, "all")
 }
 
 func TestResumeDownloadsTheRest(t *testing.T) {

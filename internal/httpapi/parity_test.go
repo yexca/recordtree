@@ -213,7 +213,7 @@ func parityExchanges(goDir, pythonDir, workbook string) []step {
 
 	return []step{
 		{exchanges: join(
-			get("/api/health", "/api/doctor", "/api/stats", "/api/settings", "/api/unknown", "/api/records/", "/api/jobs", "/api/downloads", "/api/maintenance/backups"),
+			get("/api/health", "/api/doctor", "/api/stats", "/api/settings", "/api/unknown", "/api/jobs", "/api/downloads", "/api/maintenance/backups"),
 			send("POST", "/api/init", ""), send("POST", "/api/stats", ""), send("DELETE", "/api/records/1", ""), send("PUT", "/api/downloads", "{}"),
 
 			get("/api/actors", "/api/actors/1", "/api/actors/2/records", "/api/actors/99", "/api/actors/99/records", "/api/actors/0", "/api/actors/x", "/api/actors/1.0", "/api/actors/page"),

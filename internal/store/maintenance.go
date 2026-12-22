@@ -7,6 +7,7 @@ import (
 	"os"
 
 	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 
 	"github.com/yexca/recordtree/internal/domain"
 )
@@ -75,9 +76,13 @@ func (db *DB) Analyze(ctx context.Context) error {
 	return nil
 }
 
-// Vacuum rebuilds the database file without its unused space.
+// Vacuum rebuilds the database file without its unused space. While another process writes, it
+// waits for a few seconds and then returns a DatabaseBusyError.
 func (db *DB) Vacuum(ctx context.Context) error {
 	if _, err := db.writer.ExecContext(ctx, `VACUUM`); err != nil {
+		if failure, ok := errors.AsType[*sqlite.Error](err); ok && failure.Code()&0xff == sqlite3.SQLITE_BUSY {
+			return &domain.DatabaseBusyError{Err: err}
+		}
 		return fmt.Errorf("vacuum database: %w", err)
 	}
 	// The result is in the write-ahead log. The file shrinks when the log is merged into it, which
