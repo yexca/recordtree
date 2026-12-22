@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -69,7 +70,7 @@ func (f fixture) path() string { return filepath.Join(f.directory, "export.xlsx"
 func (f fixture) importRows(rows ...[]any) *domain.ImportResult {
 	f.Helper()
 	workbooktest.WriteRows(f, f.path(), append([][]any{headers}, rows...)...)
-	result, err := Import(f.Context(), f.db, f.settings, f.path(), nil)
+	result, err := Import(f.Context(), f.db, f.settings, f.path(), Options{AllowLargeRemoval: true})
 	if err != nil {
 		f.Fatal(err)
 	}
@@ -204,7 +205,7 @@ func TestImportReportsColumnsAndErrors(t *testing.T) {
 	f := newFixture(t)
 	workbooktest.WriteRows(t, f.path(), append(headers[:len(headers):len(headers)], "Stream_New"),
 		append(row("One", links("a.mp4")), "x"), nil, row("Two", "{not, \"json", "Remark", "x"), row("Three", links("a.mp4", "b.mp4")))
-	result, err := Import(t.Context(), f.db, f.settings, f.path(), nil)
+	result, err := Import(t.Context(), f.db, f.settings, f.path(), Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -262,7 +263,7 @@ func TestColumnsAreFoundByName(t *testing.T) {
 		}
 	}
 	workbooktest.WriteRows(t, f.path(), header, cells)
-	result, err := Import(t.Context(), f.db, f.settings, f.path(), nil)
+	result, err := Import(t.Context(), f.db, f.settings, f.path(), Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -423,12 +424,71 @@ func TestRowsOutsideTheDeclaredSizeAreImported(t *testing.T) {
 	f.checkStats(f.importRows(rows[1:]...), domain.ImportStats{TotalRows: 20, InsertedGroups: 20, InsertedLinks: 20})
 	for _, dimension := range []string{"A1:L5", "A1:C21", "A1"} {
 		workbooktest.WriteRowsDeclaring(t, f.path(), dimension, rows...)
-		result, err := Import(t.Context(), f.db, f.settings, f.path(), nil)
+		result, err := Import(t.Context(), f.db, f.settings, f.path(), Options{})
 		if err != nil {
 			t.Fatal(dimension, err)
 		}
 		f.checkStats(result, domain.ImportStats{TotalRows: 20, UnchangedGroups: 20})
 	}
+}
+
+func TestLargeRemovalNeedsPermission(t *testing.T) {
+	f := newFixture(t)
+	library := func(from, to int) [][]any {
+		rows := [][]any{headers}
+		for i := from; i < to; i++ {
+			rows = append(rows, row(fmt.Sprint("Title ", i), links(fmt.Sprint(i, ".mp4"))))
+		}
+		return rows
+	}
+	importRows := func(options Options, rows [][]any) (domain.ImportStats, error) {
+		t.Helper()
+		workbooktest.WriteRows(t, f.path(), rows...)
+		result, err := Import(t.Context(), f.db, f.settings, f.path(), options)
+		if err != nil {
+			return domain.ImportStats{}, err
+		}
+		return result.Stats, nil
+	}
+	accept := func(options Options, rows [][]any, removed int64) {
+		t.Helper()
+		stats, err := importRows(options, rows)
+		if err != nil || stats.RemovedGroups != removed {
+			t.Fatalf("removed %d records, %v, want %d", stats.RemovedGroups, err, removed)
+		}
+	}
+	refuse := func(rows [][]any, removed, active int64) {
+		t.Helper()
+		before, err := f.db.ListGroups(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = importRows(Options{}, rows)
+		refusal, ok := errors.AsType[*domain.LargeRemovalError](err)
+		if !ok || *refusal != (domain.LargeRemovalError{Removed: removed, Active: active}) || !domain.IsUserError(err) {
+			t.Fatalf("got %v, want a refusal to remove %d of %d", err, removed, active)
+		}
+		after, err := f.db.ListGroups(t.Context())
+		if err != nil || !reflect.DeepEqual(before, after) {
+			t.Errorf("the refused import changed the library: %v", err)
+		}
+		imports, err := f.db.ListImports(t.Context(), "", 1, 0)
+		if err != nil || len(imports) != 1 || imports[0].Status != "failed" {
+			t.Errorf("got imports %+v, %v, want a failed one", imports, err)
+		}
+	}
+
+	accept(Options{}, library(0, 20), 0)
+	accept(Options{}, library(0, 18), 2) // Exactly a tenth.
+	refuse(library(0, 16), 2, 18)        // Records that are gone already do not count.
+	refuse(library(18, 40), 18, 18)      // New and returning records do not make up for it.
+	accept(Options{AllowLargeRemoval: true}, library(0, 16), 2)
+
+	edited := library(0, 16)
+	for i, row := range edited[1:] {
+		row[slices.Index(headers, any("Stream_title"))] = fmt.Sprint("Edited ", i)
+	}
+	accept(Options{}, edited, 0) // The records follow their links.
 }
 
 func TestLinksMoveBetweenRows(t *testing.T) {
@@ -476,7 +536,7 @@ func TestUnreadableSourcesFail(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		_, err := Import(t.Context(), f.db, f.settings, f.path(), nil)
+		_, err := Import(t.Context(), f.db, f.settings, f.path(), Options{})
 		if _, ok := errors.AsType[*domain.ValidationError](err); !ok || !strings.HasPrefix(err.Error(), c.want) {
 			t.Errorf("got error %v, want %s", err, c.want)
 			continue
@@ -494,7 +554,7 @@ func TestUnreadableSourcesFail(t *testing.T) {
 
 func TestRefusedFilesLeaveNoImport(t *testing.T) {
 	f := newFixture(t)
-	_, err := Import(t.Context(), f.db, f.settings, f.path(), nil)
+	_, err := Import(t.Context(), f.db, f.settings, f.path(), Options{})
 	if _, ok := errors.AsType[*domain.NotFoundError](err); !ok || !strings.HasPrefix(err.Error(), "Import source does not exist: ") {
 		t.Errorf("got error %v for a missing file", err)
 	}
@@ -502,7 +562,7 @@ func TestRefusedFilesLeaveNoImport(t *testing.T) {
 	if err := os.WriteFile(path, nil, 0o666); err != nil {
 		t.Fatal(err)
 	}
-	_, err = Import(t.Context(), f.db, f.settings, path, nil)
+	_, err = Import(t.Context(), f.db, f.settings, path, Options{})
 	if _, ok := errors.AsType[*domain.ValidationError](err); !ok || err.Error() != "Unsupported import file extension: .csv" {
 		t.Errorf("got error %v for another extension", err)
 	}
@@ -518,11 +578,11 @@ func TestCanceledImportFails(t *testing.T) {
 			workbooktest.WriteRows(t, f.path(), headers, row("One", links("a.mp4")), row("Two", links("b.mp4")))
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
-			_, err := Import(ctx, f.db, f.settings, f.path(), func(p domain.ImportProgress) {
+			_, err := Import(ctx, f.db, f.settings, f.path(), Options{Progress: func(p domain.ImportProgress) {
 				if p.Phase == phase {
 					cancel()
 				}
-			})
+			}})
 			if !errors.Is(err, context.Canceled) {
 				t.Errorf("got error %v", err)
 			}

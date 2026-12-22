@@ -55,6 +55,7 @@ An import treats the workbook as the complete library and makes the database mat
 - A row updates the existing group that owns the most of its URLs. A row whose URLs are all unknown updates an unclaimed group with the same `source_key`, and otherwise creates a group. Editing a row's metadata, such as its source, keeps the group id and its download history.
 - Group metadata and each listed link's order, file name, file type, and sizes are updated in place. A link listed under another row moves to that row's group.
 - Groups and links the workbook no longer lists are marked deleted (`is_deleted = 1`) and keep their download history. A later workbook that lists them again restores them.
+- An import that would remove more than 10% of the live record groups fails and changes nothing, because its workbook may be incomplete. The user can allow the removal.
 - Actors and sources without live record groups are removed, except actors marked as favorites.
 
 Row-level errors do not stop an import, and a row that fails to parse counts as absent. A workbook without any valid row fails the import and leaves the database unchanged.

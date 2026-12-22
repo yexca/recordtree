@@ -167,8 +167,11 @@ func checkImports(t *testing.T, shared *goldenImports, sequence []goldenImport) 
 
 			var events [][3]any
 			settings := config.Config{LogsDir: filepath.Join(directory, "config", "logs")}
-			result, err := Import(t.Context(), db, settings, path, func(p domain.ImportProgress) {
-				events = append(events, [3]any{p.Phase, p.CompletedRows, *p.TotalRows})
+			result, err := Import(t.Context(), db, settings, path, Options{
+				AllowLargeRemoval: true, // Python has no limit.
+				Progress: func(p domain.ImportProgress) {
+					events = append(events, [3]any{p.Phase, p.CompletedRows, *p.TotalRows})
+				},
 			})
 			if err == nil {
 				result.SourcePath = filepath.Base(result.SourcePath)

@@ -23,6 +23,20 @@ import (
 // Extensions lists the file name extensions that Import accepts.
 var Extensions = []string{".xlsx", ".xlsm"}
 
+// largeRemovalPercent is the share of the library's records that an import removes at most unless
+// the user allows more. A workbook that is cut off or filtered would otherwise empty the library.
+const largeRemovalPercent = 10
+
+// Options control an import.
+type Options struct {
+	// AllowLargeRemoval lets the import remove any number of records. Without it, an import that
+	// would remove more than largeRemovalPercent of them fails with a domain.LargeRemovalError.
+	AllowLargeRemoval bool
+	// Progress may be nil. It is called on the same goroutine, in the "Writing" phase inside the
+	// write transaction, so it must be quick and must not write to the database.
+	Progress func(domain.ImportProgress)
+}
+
 // Import reads the workbook at path as the complete library and makes the database match it. The
 // database must have its schema, and logs go to the directory of the configuration.
 //
@@ -31,10 +45,9 @@ var Extensions = []string{".xlsx", ".xlsm"}
 // import: they are stored with it and written to a CSV file in the log directory.
 //
 // The whole workbook is read before the one transaction that writes, so other writers wait only
-// for the writes. progress may be nil. It is called on the same goroutine, in the "Writing" phase
-// inside that transaction, so it must be quick and must not write to the database.
+// for the writes.
 func Import(
-	ctx context.Context, db *store.DB, settings config.Config, path string, progress func(domain.ImportProgress),
+	ctx context.Context, db *store.DB, settings config.Config, path string, options Options,
 ) (*domain.ImportResult, error) {
 	path, size, err := checkSource(path)
 	if err != nil {
@@ -51,8 +64,8 @@ func Import(
 	if err != nil {
 		return nil, err
 	}
-	reporter := &progressReporter{report: progress, sourcePath: path}
-	if err := run(ctx, db, settings.LogsDir, result, reporter); err != nil {
+	reporter := &progressReporter{report: options.Progress, sourcePath: path}
+	if err := run(ctx, db, settings.LogsDir, result, reporter, options.AllowLargeRemoval); err != nil {
 		// Also when the caller canceled the import.
 		ctx := context.WithoutCancel(ctx)
 		markFailed := func(tx *store.Tx) error { return tx.FailImport(ctx, result.ImportID, err.Error()) }
@@ -87,7 +100,9 @@ func checkSource(path string) (string, int64, error) {
 }
 
 // run does the work of an import that has its database row, and completes result.
-func run(ctx context.Context, db *store.DB, logsDir string, result *domain.ImportResult, reporter *progressReporter) error {
+func run(
+	ctx context.Context, db *store.DB, logsDir string, result *domain.ImportResult, reporter *progressReporter, allowLargeRemoval bool,
+) error {
 	rows, err := readWorkbook(ctx, result.SourcePath, reporter)
 	if err != nil {
 		return err
@@ -112,7 +127,7 @@ func run(ctx context.Context, db *store.DB, logsDir string, result *domain.Impor
 				return err
 			}
 		}
-		err := syncLibrary(ctx, tx, library, &result.Stats, func(written int64) {
+		err := syncLibrary(ctx, tx, library, allowLargeRemoval, &result.Stats, func(written int64) {
 			reporter.update("Writing", rows.count+written, total)
 		})
 		if err != nil {

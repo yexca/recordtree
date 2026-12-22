@@ -122,8 +122,11 @@ type syncer struct {
 // An entry keeps the group that already owns most of its URLs, so an edit of its metadata, such as
 // a new source name, keeps the group id. A link is identified by its URL, so its download history
 // follows it through changes of the link set and between groups. Retired groups and links are only
-// marked as deleted, and come back when a later workbook lists them again.
-func syncLibrary(ctx context.Context, tx *store.Tx, l *library, stats *domain.ImportStats, progress func(written int64)) error {
+// marked as deleted, and come back when a later workbook lists them again. Unless allowLargeRemoval
+// is set, retiring too many groups at once is an error, before anything is written.
+func syncLibrary(
+	ctx context.Context, tx *store.Tx, l *library, allowLargeRemoval bool, stats *domain.ImportStats, progress func(written int64),
+) error {
 	s := &syncer{
 		tx: tx, now: time.Now().UTC().Format("2006-01-02T15:04:05.000Z"), stats: stats,
 		listedGroups: map[int64]bool{}, listedLinks: map[int64]bool{},
@@ -131,7 +134,13 @@ func syncLibrary(ctx context.Context, tx *store.Tx, l *library, stats *domain.Im
 	if err := s.load(ctx); err != nil {
 		return err
 	}
-	for i, group := range s.assignGroups(l.entries) {
+	assigned := s.assignGroups(l.entries)
+	if !allowLargeRemoval {
+		if err := s.checkRemoval(assigned); err != nil {
+			return err
+		}
+	}
+	for i, group := range assigned {
 		var err error
 		if group == nil {
 			err = s.insert(ctx, l.entries[i])
@@ -224,6 +233,25 @@ func (s *syncer) assignGroups(entries []entry) []*store.StoredGroup {
 		}
 	}
 	return assigned
+}
+
+// checkRemoval returns an error when too many live groups are not assigned to an entry.
+func (s *syncer) checkRemoval(assigned []*store.StoredGroup) error {
+	var active, kept int64
+	for _, group := range s.groups {
+		if !group.IsDeleted {
+			active++
+		}
+	}
+	for _, group := range assigned { // Each group is assigned at most once.
+		if group != nil && !group.IsDeleted {
+			kept++
+		}
+	}
+	if removed := active - kept; removed*100 > active*largeRemovalPercent {
+		return &domain.LargeRemovalError{Removed: removed, Active: active}
+	}
+	return nil
 }
 
 func (s *syncer) insert(ctx context.Context, e entry) error {

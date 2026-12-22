@@ -1,6 +1,9 @@
 package domain
 
-import "errors"
+import (
+	"errors"
+	"fmt"
+)
 
 // UserError is implemented by the errors whose message is written for the user.
 // The CLI and the API report them as they are; any other error is a fault.
@@ -34,6 +37,20 @@ type ValidationError struct {
 func (e *ValidationError) Error() string { return e.Message }
 func (e *ValidationError) Unwrap() error { return e.Err }
 func (e *ValidationError) userError()    {}
+
+// LargeRemovalError means that an import was refused because its workbook leaves out many of the
+// records in the library. The user can allow the removal.
+type LargeRemovalError struct {
+	Removed int64 // Records that the workbook does not list.
+	Active  int64 // Records in the library before the import.
+}
+
+func (e *LargeRemovalError) Error() string {
+	return fmt.Sprintf(
+		"The workbook leaves out %d of the %d records in the library, so nothing was imported. "+
+			"If the workbook is complete, import it again and allow the removal.", e.Removed, e.Active)
+}
+func (e *LargeRemovalError) userError() {}
 
 // NotFoundError means a requested record, actor, import, or file does not exist.
 type NotFoundError struct {
