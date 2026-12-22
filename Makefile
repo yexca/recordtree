@@ -34,7 +34,7 @@ go-test:
 # needs both toolchains, so it is not part of the CI sequence.
 go-parity:
 	$(UV) run --locked python scripts/go_golden.py check
-	RECORDTREE_PYTHON="$(UV) run --locked python" $(GO) test -count=1 -run BothImplementations ./internal/store
+	RECORDTREE_PYTHON="$(UV) run --locked python" $(GO) test -count=1 -run BothImplementations ./internal/store ./internal/transfer
 
 # Rewrites the golden files from the Python code.
 go-golden:

@@ -47,6 +47,10 @@ MEGAcmd tests must use mocks. Automated tests should not require:
 
 Mock `subprocess.run`, `recordtree.mega.check_login`, or `recordtree.mega.download_link` depending on the layer under test. Assert subprocess arguments are lists and `shell=False`.
 
+The Go tests start real processes: `internal/mega/megatest` builds a small fake MEGAcmd and installs it in a temporary folder, on Windows behind the same batch files as the real one. A test tells the fake what to print, how to exit, and when to wait. Configure the absolute paths of the fake, so that a test never finds an installed MEGAcmd on `PATH`.
+
+`make go-parity` runs one download scenario with the Python and the Go code against that fake and compares the recorded rows, results, logs, and jobs.
+
 ## Backup Guidance
 
 Before large real-data imports:
