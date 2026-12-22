@@ -67,6 +67,16 @@
       "reason": "Standard SVG namespace identifier in the embedded favicon."
     },
     {
+      "url": "http://schemas.openxmlformats.org/**",
+      "files": [
+        "internal/workbook/workbooktest/workbooktest.go",
+        "scripts/go_golden_imports.py",
+        "testdata/imports.json",
+        "testdata/workbook.json"
+      ],
+      "reason": "Standard XML namespace identifiers of Office Open XML in synthetic test workbooks."
+    },
+    {
       "url": "https://github.com/yexca/recordtree/blob/v*/docs/**",
       "files": ["docs/releases/*.md"],
       "reason": "Versioned public documentation linked from the GitHub Release notes."

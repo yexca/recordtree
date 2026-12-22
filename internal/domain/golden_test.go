@@ -30,7 +30,7 @@ type goldenDomain struct {
 	CleanText              []golden.Case[map[string]string] `json:"clean_text"`
 	NormalizeSearchText    []golden.Case[string]            `json:"normalize_search_text"`
 	NormalizeDate          []golden.Case[map[string]string] `json:"normalize_date"`
-	SplitFileType          []golden.Case[map[string]string] `json:"split_file_type"`
+	NormalizeFileType      []golden.Case[string]            `json:"normalize_file_type"`
 	BuildSourceKey         []golden.Case[ImportRecord]      `json:"build_source_key"`
 	ParseSizeText          []golden.Case[string]            `json:"parse_size_text"`
 	CalculateMargin        []golden.Case[[3]int64]          `json:"calculate_margin"`
@@ -93,19 +93,15 @@ func certain[In, Out any](function func(In) Out) func(In) (Out, error) {
 
 func TestRulesMatchPython(t *testing.T) {
 	want := golden.Load[goldenDomain](t, "domain.json")
-	typed := func(function func(any) any) func(map[string]string) (any, error) {
-		return func(in map[string]string) (any, error) { return function(typedValue(t, in)), nil }
-	}
 
-	golden.Run(t, "CleanText", want.CleanText, typed(func(value any) any { return CleanText(value) }))
+	golden.Run(t, "CleanText", want.CleanText, certain(func(in map[string]string) *string {
+		return CleanText(typedValue(t, in))
+	}))
 	golden.Run(t, "NormalizeSearchText", want.NormalizeSearchText, certain(NormalizeSearchText))
 	golden.Run(t, "NormalizeDate", want.NormalizeDate, func(in map[string]string) (*string, error) {
 		return NormalizeDate(typedValue(t, in))
 	})
-	golden.Run(t, "SplitFileType", want.SplitFileType, typed(func(value any) any {
-		fileName, fileType := SplitFileType(value)
-		return []*string{fileName, fileType}
-	}))
+	golden.Run(t, "NormalizeFileType", want.NormalizeFileType, certain(NormalizeFileType))
 	golden.Run(t, "BuildSourceKey", want.BuildSourceKey, certain(func(record ImportRecord) string {
 		return BuildSourceKey(&record)
 	}))

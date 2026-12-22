@@ -30,11 +30,13 @@ go-test:
 	$(GO) test ./...
 
 # Compares the Go code with the Python code directly: the golden files must be
-# up to date, and each side must read a database that the other one wrote. It
-# needs both toolchains, so it is not part of the CI sequence.
+# up to date, each side must read a database that the other one wrote, and both
+# must import random workbooks alike. It needs both toolchains, so it is not
+# part of the CI sequence. RECORDTREE_PYTHON_SOURCE can name a directory with
+# another version of the Python code, also for go-golden.
 go-parity:
 	$(UV) run --locked python scripts/go_golden.py check
-	RECORDTREE_PYTHON="$(UV) run --locked python" $(GO) test -count=1 -run BothImplementations ./internal/store
+	RECORDTREE_PYTHON="$(UV) run --locked python" $(GO) test -count=1 -run BothImplementations ./internal/store ./internal/importer
 
 # Rewrites the golden files from the Python code.
 go-golden:

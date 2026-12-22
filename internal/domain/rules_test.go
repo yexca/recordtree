@@ -6,26 +6,13 @@ import (
 	"testing"
 )
 
-func TestNormalizeDateAcceptsYearMonthDayCharacters(t *testing.T) {
-	for text, want := range map[string]string{
-		"2026年1月2日":     "2026-01-02",
-		"2026年01月02日":   "2026-01-02",
-		" 2026年12月31日 ": "2026-12-31",
-		"2024年2月29日":    "2024-02-29",
-	} {
-		if got, err := NormalizeDate(text); err != nil || *got != want {
-			t.Errorf("NormalizeDate(%q) = %v, %v, want %s", text, got, err, want)
-		}
-	}
-	for _, text := range []string{
-		"2026年1月", "2026年1月2", "2026年2月29日", "2026年13月1日", "26年1月2日", "2026年1月2日 03:04", "2026-1月2日", "1月2日",
-		"２０２６年1月2日",
-	} {
-		if got, err := NormalizeDate(text); err == nil {
-			t.Errorf("NormalizeDate(%q) = %s, want an error", text, *got)
-		} else if want := "Invalid date value: " + text; err.Error() != want {
-			t.Errorf("NormalizeDate(%q) fails with %q, want %q", text, err, want)
-		}
+// Python also reads some dates in digits of other scripts.
+func TestNormalizeDateAcceptsOnlyASCIIDigits(t *testing.T) {
+	text := "２０２６年1月2日"
+	if got, err := NormalizeDate(text); err == nil {
+		t.Errorf("NormalizeDate(%q) = %s, want an error", text, *got)
+	} else if want := "Invalid date value: " + text; err.Error() != want {
+		t.Errorf("NormalizeDate(%q) fails with %q, want %q", text, err, want)
 	}
 }
 
