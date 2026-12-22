@@ -11,4 +11,7 @@ services:
       - ./config/mega:/root/.megaCmd
       - ./downloads:/app/downloads
       - ./cache:/app/cache
+    # Stopping a download pauses its transfer in MEGAcmd, which can take longer than
+    # the 10 seconds that Docker waits by default.
+    stop_grace_period: 30s
     restart: unless-stopped
