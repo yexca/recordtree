@@ -12,7 +12,6 @@ from recordtree.normalizers import (
     normalize_date,
     normalize_file_type,
     normalize_search_text,
-    split_file_type,
 )
 
 
@@ -33,40 +32,40 @@ def _record(*, title: str = "Title", source: str = "Source", delivery_date: str 
     )
 
 
-def test_text_file_type_and_date_normalization() -> None:
+def test_text_and_date_normalization() -> None:
     assert clean_text(None) is None
     assert clean_text("   ") is None
     assert clean_text("  value  ") == "value"
     assert normalize_search_text("  MIXED  ") == "mixed"
-    assert normalize_file_type("mp4") == ".mp4"
-    assert normalize_file_type(".MP4") == ".mp4"
     assert normalize_date(datetime(2026, 1, 2, 3, 4, 5)) == "2026-01-02"
     assert normalize_date(date(2026, 1, 2)) == "2026-01-02"
     assert normalize_date("2026-01-02") == "2026-01-02"
     assert normalize_date("2026/01/02") == "2026-01-02"
+    assert normalize_date("2026年1月2日") == "2026-01-02"
+    assert normalize_date("2026年12月31日") == "2026-12-31"
     assert normalize_date("") is None
 
 
-def test_invalid_date_raises_validation_error() -> None:
+@pytest.mark.parametrize("raw", ["not-a-date", "26-01-02", "2026-02-30", "2026-01-00", "2026年2月30日", "2026年1月"])
+def test_invalid_date_raises_validation_error(raw: str) -> None:
     with pytest.raises(ValidationError):
-        normalize_date("not-a-date")
+        normalize_date(raw)
 
 
 @pytest.mark.parametrize(
-    ("raw", "expected"),
+    ("file_name", "expected"),
     [
-        ("mp4", (None, ".mp4")),
-        (".MP4", (None, ".mp4")),
-        (".exe\r\n", (None, ".exe")),
-        ("[Actor][2026-01-02][Title][2026-01-03].mp4", ("[Actor][2026-01-02][Title][2026-01-03].mp4", ".mp4")),
-        ("[Actor][2026-01-02][Title 1.5][2026-01-03][1].M4A", ("[Actor][2026-01-02][Title 1.5][2026-01-03][1].M4A", ".m4a")),
-        ("", (None, None)),
-        (None, (None, None)),
+        ("[Actor][2026-01-02][Title][2026-01-03].mp4", ".mp4"),
+        ("[Actor][2026-01-02][Title 1.5][2026-01-03][1].M4A", ".m4a"),
+        ("[Actor][Title].exe\r\n", ".exe"),
+        ("[Actor][Title without an extension]", None),
+        ("[Actor][Title].", None),
+        ("", None),
+        (None, None),
     ],
 )
-def test_split_file_type_separates_file_names_from_extensions(raw: object, expected: tuple[str | None, str | None]) -> None:
-    assert split_file_type(raw) == expected
-    assert normalize_file_type(raw) == expected[1]
+def test_file_type_is_the_extension_of_the_file_name(file_name: object, expected: str | None) -> None:
+    assert normalize_file_type(file_name) == expected
 
 
 def test_source_key_is_stable_and_sensitive() -> None:

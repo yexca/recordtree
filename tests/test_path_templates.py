@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 from recordtree.exceptions import ValidationError
@@ -31,6 +33,12 @@ def test_render_template_sanitizes_variable_segments() -> None:
     assert render_download_folder_template("{actor_safe_name}/{record_group_id}/{title_safe}", _context()).as_posix() == (
         "A B_ Actor/12/Title _ _One_"
     )
+
+
+def test_render_template_names_a_missing_source() -> None:
+    context = replace(_context(), source="")
+
+    assert render_download_folder_template("{source}/{record_group_id}", context).as_posix() == "Unknown Source/12"
 
 
 def test_template_rejects_drive_parent_and_unknown_variables() -> None:

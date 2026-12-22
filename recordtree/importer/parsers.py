@@ -4,7 +4,7 @@ import json
 
 from recordtree.exceptions import ImportRowError
 from recordtree.models import LinkItem
-from recordtree.normalizers import clean_text, split_file_type
+from recordtree.normalizers import clean_text, normalize_file_type
 
 
 def parse_mega_json(raw: object, row_number: int | None = None) -> list[LinkItem]:
@@ -17,8 +17,7 @@ def parse_mega_json(raw: object, row_number: int | None = None) -> list[LinkItem
             raw_value=raw,
         )
     try:
-        # The export writes some Type values with raw line breaks, which strict JSON rejects.
-        root = json.loads(text, strict=False)
+        root = json.loads(text)
     except json.JSONDecodeError as error:
         raise ImportRowError(
             "mega_json_parse_error",
@@ -26,9 +25,6 @@ def parse_mega_json(raw: object, row_number: int | None = None) -> list[LinkItem
             row_number=row_number,
             raw_value=text,
         ) from error
-    if root is None:
-        # The export writes null for a row whose files have no MEGA links yet.
-        return []
     if not isinstance(root, dict):
         raise ImportRowError(
             "mega_json_invalid_root",
@@ -36,33 +32,27 @@ def parse_mega_json(raw: object, row_number: int | None = None) -> list[LinkItem
             row_number=row_number,
             raw_value=text,
         )
-    property_items = root.get("property")
-    if not isinstance(property_items, list):
+    # The export uses the key MEGALinks for both the list and the URL inside each item.
+    items = root.get("MEGALinks")
+    if not isinstance(items, list):
         raise ImportRowError(
-            "mega_property_invalid",
-            "MEGA property must be a list.",
+            "mega_links_invalid",
+            "MEGALinks must be a list.",
             row_number=row_number,
             raw_value=text,
         )
-    if not property_items:
-        raise ImportRowError(
-            "mega_property_empty",
-            "MEGA property list is empty.",
-            row_number=row_number,
-            raw_value=text,
-        )
-    return [_parse_link_item(item, index + 1, row_number) for index, item in enumerate(property_items)]
+    return [_parse_link_item(item, index + 1, row_number) for index, item in enumerate(items)]
 
 
 def _parse_link_item(item: object, order: int, row_number: int | None) -> LinkItem:
     if not isinstance(item, dict):
         raise ImportRowError(
-            "mega_property_invalid",
-            "Each MEGA property item must be an object.",
+            "mega_links_invalid",
+            "Each MEGALinks item must be an object.",
             row_number=row_number,
             raw_value=item,
         )
-    link = clean_text(item.get("Link"))
+    link = clean_text(item.get("MEGALinks"))
     if link is None:
         raise ImportRowError(
             "mega_link_missing",
@@ -78,14 +68,14 @@ def _parse_link_item(item: object, order: int, row_number: int | None) -> LinkIt
             row_number=row_number,
             raw_value=size,
         )
-    file_name, file_type = split_file_type(item.get("Type"))
+    file_name = clean_text(item.get("FileNames"))
     return LinkItem(
         link_order=order,
         mega_url=link,
         file_name=file_name,
-        file_type=file_type,
+        file_type=normalize_file_type(file_name),
         size_bytes=size,
-        formatted_size=clean_text(item.get("FormattedSize")),
+        formatted_size=None,
     )
 
 

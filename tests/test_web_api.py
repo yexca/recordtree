@@ -514,6 +514,7 @@ async def test_import_upload_creates_background_job_and_reports_result(
         assert job["result"]["import_id"] >= 1
         assert job["result"]["status"] == "completed"
         assert job["result"]["stats"]["inserted_groups"] == 1
+        assert (await client.get("/api/records/1")).json()["source"] == ""
         assert Path(job["result"]["source_path"]).parent == (tmp_path / "cache" / "uploads").resolve()
         assert ".." not in Path(job["result"]["source_path"]).name
 
@@ -1026,37 +1027,24 @@ def test_job_event_stream_waits_for_new_events(tmp_path: Path) -> None:
 
 
 def _workbook_bytes() -> bytes:
+    link = {"MEGALinks": "https://example.invalid/upload/1", "Size": 123, "FileNames": "Upload bundle.mp4"}
+    cells = {
+        "Stream_Cv": "Upload Actor",
+        "Stream_Date": "2026-01-02",
+        "Stream_title": "Upload title",
+        "Stream_EnterDate": "2026-01-03",
+        "Stream_Remark": None,
+        "Stream_Alltitle": "Upload bundle",
+        "Stream_CVSign": None,
+        "Stream_Planform": None,
+        "Stream_MEGALinks": json.dumps({"MEGALinks": [link]}),
+        "Stream_telegram_Link": None,
+        "Stream_MovieSize": "123 B",
+        "Stream_m4aSize": "0 MB",
+    }
     workbook = Workbook()
-    sheet = workbook.active
-    sheet.append(
-        [
-            "actor_raw",
-            "delivery_date",
-            "title",
-            "entry_date",
-            "note",
-            "upload_title",
-            "duplicate_search_raw",
-            "source_name",
-            "mega_json",
-            "size_raw",
-        ]
-    )
-    links = [{"Link": "https://example.invalid/upload/1", "Size": 123, "FormattedSize": "123 B", "Type": "mp4"}]
-    sheet.append(
-        [
-            "Upload Actor",
-            "2026-01-02",
-            "Upload title",
-            "2026-01-03",
-            None,
-            "Upload bundle",
-            None,
-            "Source",
-            json.dumps({"property": links}),
-            "123 B",
-        ]
-    )
+    workbook.active.append(list(cells))
+    workbook.active.append(list(cells.values()))
     buffer = io.BytesIO()
     workbook.save(buffer)
     return buffer.getvalue()

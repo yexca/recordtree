@@ -12,7 +12,7 @@ from recordtree.models import ActorDownloadResult, ImportRecord, ImportStats, Li
 from recordtree.repositories import ImportRepository
 
 
-def _record(actor: str = "CLI Actor") -> ImportRecord:
+def _record(actor: str = "CLI Actor", source: str = "Source") -> ImportRecord:
     return ImportRecord(
         actor_raw=actor,
         delivery_date="2026-01-02",
@@ -21,7 +21,7 @@ def _record(actor: str = "CLI Actor") -> ImportRecord:
         note=None,
         upload_title="CLI upload",
         duplicate_search_raw=None,
-        source_name="Source",
+        source_name=source,
         size_raw=None,
         size_bytes=100,
         source_row_number=2,
@@ -29,7 +29,7 @@ def _record(actor: str = "CLI Actor") -> ImportRecord:
     )
 
 
-def _setup_record(tmp_path: Path, monkeypatch) -> int:
+def _setup_record(tmp_path: Path, monkeypatch, record: ImportRecord | None = None) -> int:
     monkeypatch.chdir(tmp_path)
     RecordTreeApp().init()
     conn = connect(tmp_path / "config" / "recordtree.sqlite3")
@@ -37,7 +37,7 @@ def _setup_record(tmp_path: Path, monkeypatch) -> int:
         source = tmp_path / "fixture.xlsx"
         source.write_bytes(b"xlsx placeholder")
         import_id = ImportRepository(conn).create_import(source)
-        ImportService(conn).sync(import_id, [_record()], ImportStats())
+        ImportService(conn).sync(import_id, [record or _record()], ImportStats())
         actor_id = int(conn.execute("SELECT id FROM actors WHERE name = ?", ("CLI Actor",)).fetchone()[0])
         conn.commit()
         return actor_id
@@ -165,6 +165,16 @@ def test_cli_list_undownload_alias_accepts_actor_id(tmp_path: Path, monkeypatch)
 
     assert result.exit_code == 0
     assert "Undownloaded records" in result.output
+
+
+def test_cli_shows_a_dash_for_a_missing_source(tmp_path: Path, monkeypatch) -> None:
+    _setup_record(tmp_path, monkeypatch, _record(source=""))
+
+    result = CliRunner().invoke(app, ["info", "1"])
+
+    assert result.exit_code == 0
+    source_row = next(line for line in result.output.splitlines() if " source " in line)
+    assert source_row.strip("│ ").split("│")[-1].strip() == "-"
 
 
 def test_cli_download_accepts_single_dash_actor(monkeypatch) -> None:

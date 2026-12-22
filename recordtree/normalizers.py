@@ -41,7 +41,7 @@ def normalize_date(value: object) -> str | None:
         return None
 
     normalized = text.replace("/", "-").replace(".", "-")
-    for fmt in ("%Y-%m-%d", "%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M"):
+    for fmt in ("%Y-%m-%d", "%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y年%m月%d日"):
         try:
             return datetime.strptime(normalized, fmt).date().isoformat()
         except ValueError:
@@ -52,24 +52,11 @@ def normalize_date(value: object) -> str | None:
         raise ValidationError(f"Invalid date value: {text}") from error
 
 
-def split_file_type(value: object) -> tuple[str | None, str | None]:
-    """Splits a MEGA `Type` value into a file name and a lower-case extension with a leading dot.
-
-    The value is either an extension (`mp4`, `.MP4`) or a full file name (`[actor][date].mp4`).
-    """
-    text = clean_text(value)
-    if text is None:
-        return None, None
-    stem, dot, extension = text.rpartition(".")
-    if not dot:
-        return None, f".{text.casefold()}"
-    if not extension.strip():
-        return (text if stem else None), None
-    return (text if stem else None), f".{extension.strip().casefold()}"
-
-
-def normalize_file_type(value: object) -> str | None:
-    return split_file_type(value)[1]
+def normalize_file_type(file_name: object) -> str | None:
+    """Returns the extension of a file name, lower-case with a leading dot, or None without one."""
+    _, dot, extension = (clean_text(file_name) or "").rpartition(".")
+    extension = extension.strip().casefold()
+    return f".{extension}" if dot and extension else None
 
 
 def build_source_key(record: ImportRecord) -> str:

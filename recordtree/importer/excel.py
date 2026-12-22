@@ -13,20 +13,27 @@ from recordtree.sizes import parse_size_text
 from .parsers import parse_mega_json
 
 
-HEADER_ALIASES = {
-    "actor_raw": {"actor_raw", "声优"},
-    "delivery_date": {"delivery_date", "配信日期"},
-    "title": {"title", "标题"},
-    "entry_date": {"entry_date", "录入日期"},
-    "note": {"note", "备注"},
-    "upload_title": {"upload_title", "上传标题"},
-    "duplicate_search_raw": {"duplicate_search_raw", "重复检索"},
-    "source_name": {"source_name", "来源"},
-    "mega_json": {"mega_json", "MEGA"},
-    "size_raw": {"size_raw", "容量"},
+# Every one of these columns must be present.
+EXPORT_HEADERS = {
+    "actor_raw": "Stream_Cv",
+    "delivery_date": "Stream_Date",
+    "title": "Stream_title",
+    "entry_date": "Stream_EnterDate",
+    "note": "Stream_Remark",
+    "upload_title": "Stream_Alltitle",
+    "duplicate_search_raw": "Stream_CVSign",
+    "source_name": "Stream_Planform",
+    "mega_json": "Stream_MEGALinks",
+    "video_size": "Stream_MovieSize",
+    "audio_size": "Stream_m4aSize",
 }
 
-REQUIRED_FIELDS = frozenset(HEADER_ALIASES)
+# Fields that need a value in every row.
+REQUIRED_FIELDS = ("actor_raw", "title", "upload_title", "mega_json")
+
+_FIELDS_BY_HEADER = {header.casefold(): field for field, header in EXPORT_HEADERS.items()}
+# Export columns that are recognized but not imported, so they are not reported as extra.
+_UNUSED_HEADERS = frozenset({"Stream_telegram_Link".casefold()})
 
 
 class ExcelImporter:
@@ -75,26 +82,19 @@ def _build_header_mapping(header_row: tuple[object, ...]) -> tuple[dict[str, int
         if header in seen:
             raise ValidationError(f"Duplicate Excel header: {header}")
         seen.add(header)
-        field = _field_for_header(header)
+        field = _FIELDS_BY_HEADER.get(header.casefold())
         if field is None:
-            extras.append(header)
+            if header.casefold() not in _UNUSED_HEADERS:
+                extras.append(header)
             continue
         if field in mapping:
             raise ValidationError(f"Duplicate Excel header for field {field}: {header}")
         mapping[field] = index
 
-    missing = sorted(REQUIRED_FIELDS - mapping.keys())
+    missing = [header for field, header in EXPORT_HEADERS.items() if field not in mapping]
     if missing:
         raise ValidationError(f"Missing required Excel columns: {', '.join(missing)}")
     return mapping, tuple(extras)
-
-
-def _field_for_header(header: str) -> str | None:
-    normalized = header.strip().casefold()
-    for field, aliases in HEADER_ALIASES.items():
-        if normalized in {alias.casefold() for alias in aliases}:
-            return field
-    return None
 
 
 def _parse_row(values: tuple[object, ...], mapping: dict[str, int], row_number: int) -> ImportRecord:
@@ -102,15 +102,19 @@ def _parse_row(values: tuple[object, ...], mapping: dict[str, int], row_number: 
         index = mapping[field]
         return values[index] if index < len(values) else None
 
-    required_values = {
-        "actor_raw": value("actor_raw"),
-        "title": value("title"),
-        "upload_title": value("upload_title"),
-        "source_name": value("source_name"),
-        "mega_json": value("mega_json"),
-    }
-    for field, raw in required_values.items():
-        if clean_text(raw) is None:
+    def date_value(field: str) -> str | None:
+        try:
+            return normalize_date(value(field))
+        except ValidationError as error:
+            raise ImportRowError(
+                "date_invalid",
+                str(error),
+                row_number=row_number,
+                raw_value=value(field),
+            ) from error
+
+    for field in REQUIRED_FIELDS:
+        if clean_text(value(field)) is None:
             raise ImportRowError(
                 "required_field_missing",
                 f"Required field is missing: {field}",
@@ -118,18 +122,10 @@ def _parse_row(values: tuple[object, ...], mapping: dict[str, int], row_number: 
                 raw_value=field,
             )
 
-    try:
-        delivery_date = normalize_date(value("delivery_date"))
-        entry_date = normalize_date(value("entry_date"))
-    except ValidationError as error:
-        raise ImportRowError(
-            "date_invalid",
-            str(error),
-            row_number=row_number,
-            raw_value=value("delivery_date") or value("entry_date"),
-        ) from error
-
-    size_raw = clean_text(value("size_raw"))
+    delivery_date = date_value("delivery_date")
+    entry_date = date_value("entry_date")
+    video_size = clean_text(value("video_size"))
+    audio_size = clean_text(value("audio_size"))
     links = parse_mega_json(value("mega_json"), row_number)
     return ImportRecord(
         actor_raw=clean_text(value("actor_raw")) or "",
@@ -140,11 +136,24 @@ def _parse_row(values: tuple[object, ...], mapping: dict[str, int], row_number: 
         upload_title=clean_text(value("upload_title")) or "",
         duplicate_search_raw=clean_text(value("duplicate_search_raw")),
         source_name=clean_text(value("source_name")) or "",
-        size_raw=size_raw,
-        size_bytes=parse_size_text(size_raw),
+        size_raw=_combined_size_text(video_size, audio_size),
+        size_bytes=_combined_size_bytes(video_size, audio_size),
         source_row_number=row_number,
         links=links,
     )
+
+
+def _combined_size_text(video: str | None, audio: str | None) -> str | None:
+    parts = [f"{label} {size}" for label, size in (("video", video), ("audio", audio)) if size is not None]
+    return ", ".join(parts) or None
+
+
+def _combined_size_bytes(video: str | None, audio: str | None) -> int | None:
+    """Adds the sizes that are present; a size that cannot be read leaves the total unknown."""
+    sizes = [parse_size_text(size) for size in (video, audio) if size is not None]
+    if not sizes or None in sizes:
+        return None
+    return sum(sizes)
 
 
 def _row_is_empty(values: tuple[object, ...]) -> bool:

@@ -6,56 +6,55 @@ import pytest
 
 from recordtree.exceptions import ImportRowError
 from recordtree.importer.parsers import parse_mega_json
+from recordtree.models import LinkItem
 
 
-def test_parse_mega_json_valid_payload_and_numeric_string_size() -> None:
+def test_parse_mega_json_reads_links_in_order() -> None:
     payload = {
-        "FileNames": "bundle",
-        "total": "123",
-        "FormattedSize": "123 B",
-        "property": [
+        "MEGALinks": [
             {
-                "Link": "https://example.invalid/file",
-                "Size": "123",
-                "FormattedSize": "123 B",
-                "Type": "MP4",
-            }
-        ],
+                "MEGALinks": "https://example.invalid/1",
+                "Size": 123,
+                "FileNames": "[Actor][2026-01-02][Title 1.5][2026-01-03].MP4",
+            },
+            {"MEGALinks": " https://example.invalid/2 ", "Size": "456", "FileNames": "[Actor][Title].par2\r\n"},
+        ]
     }
 
     links = parse_mega_json(json.dumps(payload), row_number=7)
 
-    assert len(links) == 1
-    assert links[0].link_order == 1
-    assert links[0].mega_url == "https://example.invalid/file"
-    assert links[0].size_bytes == 123
-    assert links[0].formatted_size == "123 B"
-    assert links[0].file_type == ".mp4"
-    assert links[0].file_name is None
-
-
-def test_parse_mega_json_reads_file_names_from_type() -> None:
-    payload = {
-        "property": [
-            {"Link": "https://example.invalid/1", "Size": 1, "Type": "[Actor][2026-01-02][Title][2026-01-03].mp4"},
-            {"Link": "https://example.invalid/2", "Size": 2, "Type": ".par2"},
-        ]
-    }
-
-    links = parse_mega_json(json.dumps(payload))
-
-    assert [(link.file_name, link.file_type) for link in links] == [
-        ("[Actor][2026-01-02][Title][2026-01-03].mp4", ".mp4"),
-        (None, ".par2"),
+    assert links == [
+        LinkItem(
+            link_order=1,
+            mega_url="https://example.invalid/1",
+            file_type=".mp4",
+            size_bytes=123,
+            formatted_size=None,
+            file_name="[Actor][2026-01-02][Title 1.5][2026-01-03].MP4",
+        ),
+        LinkItem(
+            link_order=2,
+            mega_url="https://example.invalid/2",
+            file_type=".par2",
+            size_bytes=456,
+            formatted_size=None,
+            file_name="[Actor][Title].par2",
+        ),
     ]
 
 
-def test_parse_mega_json_accepts_raw_line_breaks_inside_strings() -> None:
-    text = '{"property": [{"Link": "https://example.invalid/file", "Size": 1, "Type": ".exe\r\n"}]}'
+def test_parse_mega_json_reads_an_empty_list_as_no_links() -> None:
+    assert parse_mega_json('{"MEGALinks": []}', row_number=3) == []
 
-    links = parse_mega_json(text)
 
-    assert links[0].file_type == ".exe"
+@pytest.mark.parametrize("item", [{}, {"FileNames": None}, {"FileNames": " "}])
+def test_parse_mega_json_allows_a_missing_file_name(item: dict[str, object]) -> None:
+    payload = {"MEGALinks": [{"MEGALinks": "https://example.invalid/file", "Size": 1, **item}]}
+
+    links = parse_mega_json(json.dumps(payload))
+
+    assert links[0].file_type is None
+    assert links[0].file_name is None
 
 
 @pytest.mark.parametrize(
@@ -63,14 +62,18 @@ def test_parse_mega_json_accepts_raw_line_breaks_inside_strings() -> None:
     [
         ("", "mega_json_parse_error"),
         ("{not json", "mega_json_parse_error"),
+        ("null", "mega_json_invalid_root"),
         ("[]", "mega_json_invalid_root"),
         ('"text"', "mega_json_invalid_root"),
-        ("{}", "mega_property_invalid"),
-        ('{"property": {}}', "mega_property_invalid"),
-        ('{"property": []}', "mega_property_empty"),
-        ('{"property": [{"Size": 1, "Type": "mp4"}]}', "mega_link_missing"),
-        ('{"property": [{"Link": "https://example.invalid/file", "Size": "bad"}]}', "mega_size_invalid"),
-        ('{"property": [{"Link": "https://example.invalid/file", "Size": -1}]}', "mega_size_invalid"),
+        ("{}", "mega_links_invalid"),
+        ('{"MEGALinks": null}', "mega_links_invalid"),
+        ('{"MEGALinks": "https://example.invalid/file"}', "mega_links_invalid"),
+        ('{"MEGALinks": ["https://example.invalid/file"]}', "mega_links_invalid"),
+        ('{"property": [{"Link": "https://example.invalid/file", "Size": 1, "Type": "mp4"}]}', "mega_links_invalid"),
+        ('{"MEGALinks": [{"Size": 1, "FileNames": "file.mp4"}]}', "mega_link_missing"),
+        ('{"MEGALinks": [{"MEGALinks": "https://example.invalid/file"}]}', "mega_size_invalid"),
+        ('{"MEGALinks": [{"MEGALinks": "https://example.invalid/file", "Size": "bad"}]}', "mega_size_invalid"),
+        ('{"MEGALinks": [{"MEGALinks": "https://example.invalid/file", "Size": -1}]}', "mega_size_invalid"),
     ],
 )
 def test_parse_mega_json_reports_invalid_shapes(raw: str, error_type: str) -> None:
@@ -79,14 +82,3 @@ def test_parse_mega_json_reports_invalid_shapes(raw: str, error_type: str) -> No
 
     assert error.value.error_type == error_type
     assert error.value.row_number == 3
-
-
-def test_parse_mega_json_reads_null_as_no_links() -> None:
-    assert parse_mega_json("null", row_number=3) == []
-
-
-def test_parse_mega_json_allows_missing_type() -> None:
-    links = parse_mega_json('{"property": [{"Link": "https://example.invalid/file", "Size": 1}]}')
-
-    assert links[0].file_type is None
-    assert links[0].file_name is None

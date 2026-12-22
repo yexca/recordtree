@@ -177,6 +177,23 @@ def test_renamed_source_keeps_the_group_and_its_downloads(tmp_path: Path) -> Non
         conn.close()
 
 
+def test_row_that_loses_its_source_keeps_the_group_without_a_mapping(tmp_path: Path) -> None:
+    conn = _conn(tmp_path)
+    try:
+        _sync(conn, tmp_path, [_record(source="niconico")])
+        group_id = _group(conn, "Title")["id"]
+
+        stats = _sync(conn, tmp_path, [_record(source="")])
+
+        assert stats.updated_groups == 1
+        assert _group(conn, "Title")["id"] == group_id
+        assert _group(conn, "Title")["source_name"] == ""
+        assert conn.execute("SELECT COUNT(*) FROM record_group_sources").fetchone()[0] == 0
+        assert _names(conn, "sources") == set()
+    finally:
+        conn.close()
+
+
 def test_row_with_all_new_links_keeps_the_group_with_the_same_source_key(tmp_path: Path) -> None:
     conn = _conn(tmp_path)
     try:
