@@ -12,8 +12,10 @@ import (
 	"net/url"
 	"path/filepath"
 	"strings"
+	"time"
 
-	_ "modernc.org/sqlite"
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 )
 
 // readConnections bounds the queries that run at the same time.
@@ -83,10 +85,11 @@ func (db *DB) Close() error {
 }
 
 // Write runs change in one write transaction. It commits when change returns nil, and otherwise
-// rolls back and returns the error. A Write that starts while another one runs waits for it, so
-// change must not call Write itself, and should not wait for anything slow.
+// rolls back and returns the error. A Write that starts while another one runs, in this process or
+// in another one, waits for it until ctx ends. So change must not call Write itself, and should not
+// wait for anything slow.
 func (db *DB) Write(ctx context.Context, change func(tx *Tx) error) error {
-	transaction, err := db.writer.BeginTx(ctx, nil)
+	transaction, err := db.begin(ctx)
 	if err != nil {
 		return fmt.Errorf("begin transaction: %w", err)
 	}
@@ -99,6 +102,22 @@ func (db *DB) Write(ctx context.Context, change func(tx *Tx) error) error {
 		return fmt.Errorf("commit transaction: %w", err)
 	}
 	return nil
+}
+
+// begin starts a write transaction. An import in another process can write for longer than SQLite's
+// busy timeout. Nothing has run when that expires, so starting again is safe.
+func (db *DB) begin(ctx context.Context) (*sql.Tx, error) {
+	for {
+		transaction, err := db.writer.BeginTx(ctx, nil)
+		if sqliteErr, ok := errors.AsType[*sqlite.Error](err); !ok || sqliteErr.Code()&0xff != sqlite3.SQLITE_BUSY {
+			return transaction, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(20 * time.Millisecond): // Some conflicts are reported without waiting.
+		}
+	}
 }
 
 // Tx changes the database inside DB.Write. Its queries see its own changes. It must not be used

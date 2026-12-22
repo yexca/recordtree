@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/yexca/recordtree/internal/domain"
 )
@@ -315,6 +316,36 @@ func TestConcurrentWritesAndReads(t *testing.T) {
 	stats, err := databases[0].Stats(t.Context())
 	if err != nil || stats.TotalRecordGroups != workers*writes {
 		t.Errorf("got %d records, %v, want %d", stats.TotalRecordGroups, err, workers*writes)
+	}
+}
+
+// The server records downloads while a command imports in another process, for longer than SQLite
+// itself waits.
+func TestWriteWaitsForAnotherProcess(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "library.sqlite3")
+	db, other := openEmpty(t, path), openEmpty(t, path)
+	if _, err := db.writer.ExecContext(t.Context(), "PRAGMA busy_timeout = 1"); err != nil {
+		t.Fatal(err)
+	}
+	nothing := func(*Tx) error { return nil }
+	written := make(chan error, 1)
+	err := other.Write(t.Context(), func(*Tx) error {
+		canceled, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+		defer cancel()
+		if err := db.Write(canceled, nothing); !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("got error %v, want the end of the context", err)
+		}
+		go func() { written <- db.Write(t.Context(), nothing) }()
+		select {
+		case err := <-written:
+			t.Errorf("the write ended during another one: %v", err)
+			written <- err
+		case <-time.After(200 * time.Millisecond):
+		}
+		return nil
+	})
+	if err := errors.Join(err, <-written); err != nil {
+		t.Error(err)
 	}
 }
 
