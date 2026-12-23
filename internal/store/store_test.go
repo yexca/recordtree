@@ -287,6 +287,35 @@ func TestWriteIsAtomicAndIsolated(t *testing.T) {
 	equal(t, "groups after a commit", count(db.Reader), 1)
 }
 
+// database/sql rolls back in the background when the context ends. What comes after that fails with
+// an error of its own, which must not hide the cancellation from the caller.
+func TestWriteReportsACancellationAfterItsRollback(t *testing.T) {
+	db := openEmpty(t, filepath.Join(t.TempDir(), "library.sqlite3"))
+	for _, step := range []string{"statement", "commit"} {
+		t.Run(step, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			var failure error
+			err := db.Write(ctx, func(tx *Tx) error {
+				cancel()
+				for failure == nil { // Until the rollback is done.
+					_, failure = tx.exec(context.WithoutCancel(ctx), `DELETE FROM actors`)
+				}
+				if step == "commit" {
+					return nil
+				}
+				return failure
+			})
+			if !errors.Is(err, context.Canceled) {
+				t.Errorf("got error %v, want a cancellation", err)
+			}
+			if step == "statement" && !errors.Is(err, failure) {
+				t.Errorf("got error %v, want it to keep %v", err, failure)
+			}
+		})
+	}
+}
+
 func TestConcurrentWritesAndReads(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "library.sqlite3")
 	// Two handles on one file behave like the server and a command that run at the same time.

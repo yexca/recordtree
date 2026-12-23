@@ -92,21 +92,31 @@ func (db *DB) Close() error {
 // Write runs change in one write transaction. It commits when change returns nil, and otherwise
 // rolls back and returns the error. A Write that starts while another one runs, in this process or
 // in another one, waits for it until ctx ends. So change must not call Write itself, and should not
-// wait for anything slow.
+// wait for anything slow. An error after the end of ctx matches ctx.Err().
 func (db *DB) Write(ctx context.Context, change func(tx *Tx) error) error {
 	transaction, err := db.begin(ctx)
 	if err != nil {
-		return fmt.Errorf("begin transaction: %w", err)
+		return withContextError(ctx, fmt.Errorf("begin transaction: %w", err))
 	}
 	defer transaction.Rollback() // Does nothing after a commit.
 	statements := &statementCache{transaction: transaction, prepared: map[string]*sql.Stmt{}}
 	if err := change(&Tx{Reader: Reader{statements}, statements: statements}); err != nil {
-		return err
+		return withContextError(ctx, err)
 	}
 	if err := transaction.Commit(); err != nil {
-		return fmt.Errorf("commit transaction: %w", err)
+		return withContextError(ctx, fmt.Errorf("commit transaction: %w", err))
 	}
 	return nil
+}
+
+// withContextError adds the error of ctx to err when ctx has ended. database/sql then rolls back in
+// the background, and what the transaction does next fails with an error that does not say why, such
+// as "sql: statement is closed".
+func withContextError(ctx context.Context, err error) error {
+	if ended := ctx.Err(); ended != nil && !errors.Is(err, ended) {
+		return fmt.Errorf("%w: %w", ended, err)
+	}
+	return err
 }
 
 // begin starts a write transaction. An import in another process can write for longer than SQLite's
